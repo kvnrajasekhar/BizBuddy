@@ -2,7 +2,7 @@ import time
 from pathlib import Path
 from typing import Optional, Set, Tuple, Union
 from app.schemas.transaction import ProcessedInputPayload
-from app.utils.media import compute_payload_fingerprint, detect_mime_type
+from app.utils.media import compute_payload_fingerprint, detect_mime_type, detect_mime_type_from_bytes
 
 class InputProcessor:
     """
@@ -34,13 +34,22 @@ class InputProcessor:
             raise ValueError("merchant_id is required.")
 
         file_bytes = media_bytes
+        normalized_input_mime = (mime_type or "").split(";")[0].strip().lower()
+        is_missing_or_generic_mime = (
+            not normalized_input_mime or normalized_input_mime == "application/octet-stream"
+        )
 
         if media_path:
             p = Path(media_path)
             if p.exists():
                 if file_bytes is None:
                     file_bytes = p.read_bytes()
-                mime_type = detect_mime_type(p)
+                if is_missing_or_generic_mime:
+                    mime_type = detect_mime_type(p, file_bytes=file_bytes)
+        elif file_bytes and is_missing_or_generic_mime:
+            detected = detect_mime_type_from_bytes(file_bytes)
+            if detected:
+                mime_type = detected
 
         # Generate deduplication idempotency key
         idempotency_key = compute_payload_fingerprint(
@@ -56,11 +65,12 @@ class InputProcessor:
 
         # Classify input media type
         if file_bytes:
-            if mime_type and "audio" in mime_type:
+            normalized_mime = (mime_type or "").split(";")[0].strip().lower()
+            if "audio" in normalized_mime:
                 media_type = "voice"
-            elif mime_type and "image" in mime_type:
+            elif "image" in normalized_mime:
                 media_type = "image"
-            elif mime_type and "pdf" in mime_type:
+            elif "pdf" in normalized_mime:
                 media_type = "document"
             else:
                 media_type = "media"

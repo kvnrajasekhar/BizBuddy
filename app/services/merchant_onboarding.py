@@ -522,8 +522,10 @@ class MerchantOnboardingService:
 
         try:
             from app.utils.client import get_genai_client
+            from app.utils.media import detect_mime_type_from_bytes
             from google.genai import types
             client = get_genai_client()
+            audio_mime = detect_mime_type_from_bytes(media_bytes) or "audio/ogg"
             prompt = (
                 "You are an MSME onboarding specialist for Indian merchants.\n"
                 "The user is speaking in an Indian language (Telugu, Hindi, Tamil, Kannada, Gujarati, Marathi, Bengali, Malayalam, Punjabi, or English).\n"
@@ -544,7 +546,7 @@ class MerchantOnboardingService:
             res = client.models.generate_content(
                 model=settings.EXTRACTOR_MODEL or "gemini-3.8-flash",
                 contents=[
-                    types.Part.from_bytes(data=media_bytes, mime_type="audio/ogg"),
+                    types.Part.from_bytes(data=media_bytes, mime_type=audio_mime),
                     prompt,
                 ],
                 config=types.GenerateContentConfig(
@@ -572,9 +574,13 @@ class MerchantOnboardingService:
 
         try:
             from app.utils.client import get_genai_client
+            from app.utils.media import detect_mime_type_from_bytes
             from google.genai import types
             client = get_genai_client()
-            mime = (mime_type or "image/jpeg").split(";")[0].strip().lower()
+            raw_mime = mime_type
+            if not raw_mime or raw_mime.split(";")[0].strip().lower() == "application/octet-stream":
+                raw_mime = detect_mime_type_from_bytes(media_bytes) or "image/jpeg"
+            mime = raw_mime.split(";")[0].strip().lower()
             prompt = (
                 "You are an MSME document reader for Indian business onboarding.\n"
                 "Extract the following business fields in JSON from this image (Visiting Card, Shop Board, GSTIN Certificate, or Udyam Certificate):\n"
@@ -668,7 +674,8 @@ class MerchantOnboardingService:
         Parses MSME details from Document/Image OCR, Voice Note, or Text.
         Validates deterministically and renders confirmation card.
         """
-        extracted = {}
+        extracted: Dict[str, Any] = {}
+        used_flow_json = False
 
         # 1. Structured WhatsApp Flows JSON Payload
         if message.text_content and message.text_content.strip().startswith("{"):
@@ -684,11 +691,12 @@ class MerchantOnboardingService:
                         "pincode": flow_data.get("pincode"),
                         "upi_vpa": flow_data.get("upi_vpa") or flow_data.get("upi"),
                     }
+                    used_flow_json = True
             except json.JSONDecodeError:
                 logger.info("Ignoring malformed WhatsApp Flow JSON onboarding payload")
 
         # 2. Audio Voice Note (multimodal Gemini extraction)
-        if not extracted and message.message_type == MessageType.AUDIO and media_bytes:
+        if not used_flow_json and message.message_type == MessageType.AUDIO and media_bytes:
             extracted = await self._extract_from_audio(media_bytes, session.preferred_language)
             if extracted.get("detected_language"):
                 det_lang = str(extracted["detected_language"]).lower().strip()
@@ -696,16 +704,12 @@ class MerchantOnboardingService:
                     session.preferred_language = det_lang
                     session.script_preference = SUPPORTED_LANGUAGES[det_lang].get("default_script", "Latin")
 
-        # 3. Media (multimodal Gemini OCR for Images/Documents, with optional caption)
-        if not extracted and message.message_type in (MessageType.IMAGE, MessageType.DOCUMENT) and media_bytes:
-            extracted = await self._extract_from_image(
-                media_bytes,
-                message.media_mime_type,
-                caption=message.text_content,
-            )
+        # 3. Media (multimodal Gemini OCR for Images/Documents)
+        if not used_flow_json and message.message_type in (MessageType.IMAGE, MessageType.DOCUMENT) and media_bytes:
+            extracted = await self._extract_from_image(media_bytes, message.media_mime_type)
 
         # 4. Text Message (multimodal/LLM Gemini extraction — no regex extraction)
-        if not extracted and message.text_content:
+        if not used_flow_json and not extracted and message.text_content:
             extracted = await self._extract_from_text_with_gemini(message.text_content)
 
         # Apply extracted fields to session (preserving previously collected fields if not in new extraction)
@@ -764,6 +768,19 @@ class MerchantOnboardingService:
             upi_res = validate_upi_vpa(session.upi_vpa)
             if not upi_res.is_valid:
                 validation_errors.append(f"UPI ID: {upi_res.error}")
+
+        if validation_errors:
+            session.step = OnboardingStep.AWAITING_MSME_DETAILS
+            session.confirmation_nonce = None
+            return OutboundMessage(
+                recipient_phone=session.phone,
+                message_type=MessageType.TEXT,
+                text_content=(
+                    "⚠️ Please correct the following details before confirming:\n• "
+                    + "\n• ".join(validation_errors)
+                    + "\n\nReply with the corrected value (for example: GSTIN: 36AABCU9603R1ZM or UPI: name@bank)."
+                ),
+            )
 
         # Transition to Confirmation
         session.step = OnboardingStep.AWAITING_CONFIRMATION
@@ -910,6 +927,7 @@ class MerchantOnboardingService:
                             {
                                 "gstin": session.gstin,
                                 "udyam": session.udyam_reg_no,
+                                "pan": session.pan_number,
                                 "address": session.business_address,
                                 "pincode": session.pincode,
                                 "upi_vpa": session.upi_vpa,

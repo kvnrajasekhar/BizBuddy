@@ -209,6 +209,7 @@ class PostgresOnboardingStore:
                             {
                                 "gstin": session_state.get("gstin"),
                                 "udyam": session_state.get("udyam_reg_no"),
+                                "pan": session_state.get("pan_number"),
                                 "address": session_state.get("business_address"),
                                 "pincode": session_state.get("pincode"),
                                 "upi_vpa": session_state.get("upi_vpa"),

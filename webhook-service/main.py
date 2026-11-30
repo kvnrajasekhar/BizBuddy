@@ -73,6 +73,14 @@ async def root_redirect():
     )
 
 
+@app.get("/admin", include_in_schema=False)
+async def admin_console():
+    """Serve the standalone Admin Monitoring Console UI."""
+    from fastapi.responses import FileResponse
+    admin_html = Path(__file__).resolve().parent.parent / "app" / "static" / "admin.html"
+    return FileResponse(admin_html)
+
+
 
 # ==============================================================================
 # Health Check Endpoint

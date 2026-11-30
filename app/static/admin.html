@@ -1,0 +1,498 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BizBuddy — Admin Monitoring Console</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #0b0f17;
+      --surface: #131a26;
+      --surface-alt: #1a2333;
+      --border: #263248;
+      --text: #e6edf7;
+      --muted: #93a4bd;
+      --accent: #3b82f6;
+      --pass: #10b981;
+      --pass-bg: rgba(16, 185, 129, 0.14);
+      --warn: #f59e0b;
+      --warn-bg: rgba(245, 158, 11, 0.14);
+      --fail: #ef4444;
+      --fail-bg: rgba(239, 68, 68, 0.14);
+    }
+    @media (prefers-color-scheme: light) {
+      :root {
+        --bg: #f5f7fb;
+        --surface: #ffffff;
+        --surface-alt: #f0f4fa;
+        --border: #d9e2ef;
+        --text: #111827;
+        --muted: #4b5563;
+        --pass-bg: rgba(16, 185, 129, 0.12);
+        --warn-bg: rgba(245, 158, 11, 0.12);
+        --fail-bg: rgba(239, 68, 68, 0.12);
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      padding: clamp(1rem, 2.5vw, 2rem);
+    }
+    main { max-width: 1200px; margin-inline: auto; display: grid; gap: 1.25rem; }
+    header, section.card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1.15rem 1.4rem;
+    }
+    .header-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 1rem;
+      align-items: center;
+      justify-content: space-between;
+    }
+    h1 { margin: 0 0 0.2rem; font-size: 1.4rem; }
+    h2 { margin: 0 0 0.75rem; font-size: 1.1rem; }
+    .subtitle { margin: 0; color: var(--muted); font-size: 0.9rem; }
+    .auth-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      align-items: center;
+    }
+    input[type="password"], select {
+      background: var(--surface-alt);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.5rem 0.75rem;
+      font-size: 0.9rem;
+      min-width: 220px;
+    }
+    button {
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      padding: 0.5rem 0.95rem;
+      font-size: 0.9rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button.secondary {
+      background: var(--surface-alt);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+    .tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+    }
+    .tab-btn[aria-selected="true"] {
+      background: var(--accent);
+      color: #fff;
+      border-color: var(--accent);
+    }
+    .kpis {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 1rem;
+    }
+    .kpi {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1rem 1.2rem;
+    }
+    .kpi-label { font-size: 0.82rem; color: var(--muted); }
+    .kpi-value { font-size: 1.45rem; font-weight: 700; margin-top: 0.2rem; }
+    .kpi-sub { font-size: 0.8rem; color: var(--muted); margin-top: 0.2rem; }
+    .badge {
+      display: inline-block;
+      padding: 0.15rem 0.55rem;
+      border-radius: 999px;
+      font-size: 0.76rem;
+      font-weight: 600;
+    }
+    .badge.pass { background: var(--pass-bg); color: var(--pass); }
+    .badge.warn { background: var(--warn-bg); color: var(--warn); }
+    .badge.fail { background: var(--fail-bg); color: var(--fail); }
+
+    .table-wrapper {
+      overflow: auto;
+      max-inline-size: 100%;
+      max-block-size: min(480px, 70vh);
+      container-type: inline-size;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+    }
+    table {
+      width: 100%;
+      border-collapse: separate;
+      border-spacing: 0;
+      font-size: 0.88rem;
+    }
+    caption {
+      text-align: left;
+      padding: 0.65rem 0.9rem;
+      font-weight: 600;
+      color: var(--muted);
+      background: var(--surface-alt);
+      border-bottom: 1px solid var(--border);
+    }
+    thead {
+      position: sticky;
+      inset-block-start: 0;
+      z-index: 1;
+      background: var(--surface-alt);
+    }
+    th, td {
+      padding: 0.6rem 0.85rem;
+      text-align: left;
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }
+    tbody th {
+      position: sticky;
+      inset-inline-start: 0;
+      background: var(--surface);
+      font-weight: 600;
+    }
+    @container (width < 600px) {
+      table, thead, tbody, tr, th, td { display: block; }
+      thead { display: none; }
+      tr {
+        margin-block-end: 0.9rem;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        overflow: hidden;
+      }
+      tbody th {
+        position: sticky;
+        inset-block-start: 0;
+        z-index: 2;
+        background: var(--surface-alt);
+      }
+      td { white-space: normal; }
+    }
+    .banner {
+      padding: 0.85rem 1rem;
+      border-radius: 8px;
+      font-size: 0.9rem;
+      background: var(--warn-bg);
+      color: var(--warn);
+    }
+    .banner.error { background: var(--fail-bg); color: var(--fail); }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <div class="header-row">
+        <div>
+          <h1>BizBuddy — Admin Monitoring Console</h1>
+          <p class="subtitle" id="status-line">Enter your service token (INTERNAL_SEND_TOKEN) to inspect processing, tenants, and onboarding.</p>
+        </div>
+        <form class="auth-bar" id="auth-form">
+          <input type="password" id="token-input" placeholder="INTERNAL_SEND_TOKEN" autocomplete="off" />
+          <button type="submit">Connect</button>
+          <button type="button" class="secondary" id="refresh-btn">Refresh</button>
+          <button type="button" class="secondary" id="logout-btn">Clear</button>
+        </form>
+      </div>
+    </header>
+
+    <div class="tabs" role="tablist" aria-label="Admin sections">
+      <button class="secondary tab-btn" role="tab" aria-selected="true" data-tab="overview">Overview</button>
+      <button class="secondary tab-btn" role="tab" aria-selected="false" data-tab="tenants">Tenants</button>
+      <button class="secondary tab-btn" role="tab" aria-selected="false" data-tab="onboarding">Onboarding</button>
+      <button class="secondary tab-btn" role="tab" aria-selected="false" data-tab="processing">Processing</button>
+    </div>
+
+    <div id="alert-box" class="hidden"></div>
+    <div class="kpis" id="kpi-grid"></div>
+    <div id="panel-content"></div>
+  </main>
+
+  <script>
+    const TOKEN_KEY = "bizbuddy_admin_token";
+    let activeTab = "overview";
+
+    function esc(v) {
+      const d = document.createElement("div");
+      d.textContent = v == null ? "" : String(v);
+      return d.innerHTML;
+    }
+
+    function badge(kind, text) {
+      return `<span class="badge ${kind}">${esc(text)}</span>`;
+    }
+
+    function getToken() {
+      return sessionStorage.getItem(TOKEN_KEY) || "";
+    }
+
+    async function apiGet(path) {
+      const token = getToken();
+      const res = await fetch(path, {
+        headers: { Authorization: `Bearer ${token}` },
+        cache: "no-store",
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.detail || `HTTP ${res.status}`);
+      }
+      return res.json();
+    }
+
+    function showAlert(msg, isError = false) {
+      const el = document.getElementById("alert-box");
+      if (!msg) {
+        el.className = "hidden";
+        el.textContent = "";
+        return;
+      }
+      el.className = isError ? "banner error" : "banner";
+      el.textContent = msg;
+    }
+
+    function renderOverview(data) {
+      const rt = data.runtime || {};
+      const db = data.database || {};
+      const m = data.metrics || {};
+      const inMem = data.in_memory_onboarding || {};
+
+      document.getElementById("kpi-grid").innerHTML = `
+        <div class="kpi">
+          <div class="kpi-label">Database (${esc(rt.database_backend)})</div>
+          <div class="kpi-value">${db.reachable ? badge("pass", "Online") : badge("warn", "Offline")}</div>
+          <div class="kpi-sub">${db.reachable ? `Latency: ${esc(db.latency_ms)} ms` : esc(db.reason || "Unavailable")}</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Gemini Extraction</div>
+          <div class="kpi-value">${rt.has_gemini_key ? badge("pass", "Configured") : badge("warn", "Demo")}</div>
+          <div class="kpi-sub">${esc(rt.extractor_model)} (demo_mode=${esc(rt.demo_mode)})</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Merchants / Tenants</div>
+          <div class="kpi-value">${m.merchants ? esc(m.merchants.total) : "—"}</div>
+          <div class="kpi-sub">${m.merchants ? `Approved: ${esc(m.merchants.approved)}` : "Requires reachable DB"}</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">In-Memory Onboarding</div>
+          <div class="kpi-value">${esc(inMem.count ?? 0)}</div>
+          <div class="kpi-sub">Active local sessions</div>
+        </div>
+      `;
+
+      document.getElementById("panel-content").innerHTML = `
+        <section class="card">
+          <h2>Runtime Configuration</h2>
+          <div tabindex="0" role="region" aria-labelledby="rt-cap" class="table-wrapper">
+            <table>
+              <caption id="rt-cap">Active service flags</caption>
+              <thead><tr><th>Setting</th><th>Value</th></tr></thead>
+              <tbody>
+                ${Object.entries(rt).map(([k, v]) => `<tr><th>${esc(k)}</th><td>${esc(v)}</td></tr>`).join("")}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      `;
+    }
+
+    function renderTenants(data) {
+      const rows = data.tenants || [];
+      document.getElementById("kpi-grid").innerHTML = "";
+      document.getElementById("panel-content").innerHTML = `
+        <section class="card">
+          <h2>Registered &amp; Pending Tenants (${esc(data.count)})</h2>
+          <div tabindex="0" role="region" aria-labelledby="ten-cap" class="table-wrapper">
+            <table>
+              <caption id="ten-cap">Merchant directory</caption>
+              <thead>
+                <tr>
+                  <th>Business Name</th>
+                  <th>Phone</th>
+                  <th>Lang</th>
+                  <th>GSTIN</th>
+                  <th>Approved</th>
+                  <th>Txns</th>
+                  <th>Pending</th>
+                  <th>Msgs</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${rows.length ? rows.map(t => `
+                  <tr>
+                    <th>${esc(t.business_name)}</th>
+                    <td>${esc(t.phone_e164)}</td>
+                    <td>${esc(t.preferred_language)}</td>
+                    <td>${esc(t.gstin || "—")}</td>
+                    <td>${t.is_approved ? badge("pass", "Approved") : badge("warn", "Pending")}</td>
+                    <td>${esc(t.transaction_count)}</td>
+                    <td>${esc(t.pending_candidates)}</td>
+                    <td>${esc(t.message_count)}</td>
+                  </tr>
+                `).join("") : `<tr><td colspan="8">No tenant rows available (${esc(data.database?.reason || "empty")}).</td></tr>`}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      `;
+    }
+
+    function renderOnboarding(data) {
+      const mem = (data.in_memory && data.in_memory.sessions) || [];
+      const dbSess = (data.persisted && data.persisted.sessions) || [];
+      document.getElementById("kpi-grid").innerHTML = "";
+      document.getElementById("panel-content").innerHTML = `
+        <section class="card">
+          <h2>Persisted Onboarding Sessions (${esc(dbSess.length)})</h2>
+          <div tabindex="0" role="region" aria-labelledby="ob-db-cap" class="table-wrapper">
+            <table>
+              <caption id="ob-db-cap">PostgreSQL merchant_onboarding_sessions</caption>
+              <thead><tr><th>Phone</th><th>Step</th><th>Revision</th><th>Leased</th><th>Updated</th></tr></thead>
+              <tbody>
+                ${dbSess.length ? dbSess.map(s => `
+                  <tr>
+                    <th>${esc(s.phone)}</th>
+                    <td>${esc(s.step)}</td>
+                    <td>${esc(s.revision)}</td>
+                    <td>${s.leased ? badge("warn", "Leased") : badge("pass", "Idle")}</td>
+                    <td>${esc(s.updated_at || "—")}</td>
+                  </tr>
+                `).join("") : `<tr><td colspan="5">No persisted onboarding sessions (${esc(data.database?.reason || "empty")}).</td></tr>`}
+              </tbody>
+            </table>
+          </div>
+        </section>
+        <section class="card">
+          <h2>In-Memory Onboarding Sessions (${esc(mem.length)})</h2>
+          <div tabindex="0" role="region" aria-labelledby="ob-mem-cap" class="table-wrapper">
+            <table>
+              <caption id="ob-mem-cap">Process-local onboarding cache</caption>
+              <thead><tr><th>Phone</th><th>Step</th><th>Language</th><th>Business Name</th><th>Updated</th></tr></thead>
+              <tbody>
+                ${mem.length ? mem.map(s => `
+                  <tr>
+                    <th>${esc(s.phone)}</th>
+                    <td>${esc(s.step)}</td>
+                    <td>${esc(s.preferred_language)}</td>
+                    <td>${esc(s.business_name || "—")}</td>
+                    <td>${esc(s.last_updated)}</td>
+                  </tr>
+                `).join("") : `<tr><td colspan="5">No active in-memory onboarding sessions.</td></tr>`}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      `;
+    }
+
+    function renderProcessing(data) {
+      const proc = data.processing || {};
+      const msgs = proc.recent_messages || [];
+      const cands = proc.recent_candidates || [];
+      document.getElementById("kpi-grid").innerHTML = "";
+      document.getElementById("panel-content").innerHTML = `
+        <section class="card">
+          <h2>Recent Workflow Messages (${esc(msgs.length)})</h2>
+          <div tabindex="0" role="region" aria-labelledby="wm-cap" class="table-wrapper">
+            <table>
+              <caption id="wm-cap">workflow_messages</caption>
+              <thead><tr><th>Message ID</th><th>Channel</th><th>Type</th><th>Status</th><th>Received</th></tr></thead>
+              <tbody>
+                ${msgs.length ? msgs.map(m => `
+                  <tr>
+                    <th>${esc(m.external_message_id)}</th>
+                    <td>${esc(m.source_channel)}</td>
+                    <td>${esc(m.message_type)}</td>
+                    <td>${badge(m.processing_status === "DONE" ? "pass" : "warn", m.processing_status)}</td>
+                    <td>${esc(m.received_at || "—")}</td>
+                  </tr>
+                `).join("") : `<tr><td colspan="5">No workflow messages (${esc(data.database?.reason || "empty")}).</td></tr>`}
+              </tbody>
+            </table>
+          </div>
+        </section>
+        <section class="card">
+          <h2>Recent Staged Candidates (${esc(cands.length)})</h2>
+          <div tabindex="0" role="region" aria-labelledby="cand-cap" class="table-wrapper">
+            <table>
+              <caption id="cand-cap">transaction_candidates</caption>
+              <thead><tr><th>Candidate ID</th><th>Validation</th><th>Posting</th><th>Rev</th><th>Created</th></tr></thead>
+              <tbody>
+                ${cands.length ? cands.map(c => `
+                  <tr>
+                    <th>${esc(c.candidate_id)}</th>
+                    <td>${esc(c.validation_status)}</td>
+                    <td>${badge(c.posting_status === "POSTED" ? "pass" : "warn", c.posting_status)}</td>
+                    <td>${esc(c.revision)}</td>
+                    <td>${esc(c.created_at || "—")}</td>
+                  </tr>
+                `).join("") : `<tr><td colspan="5">No staged candidates (${esc(data.database?.reason || "empty")}).</td></tr>`}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      `;
+    }
+
+    async function loadTab() {
+      if (!getToken()) {
+        showAlert("Enter your INTERNAL_SEND_TOKEN above and click Connect.");
+        document.getElementById("kpi-grid").innerHTML = "";
+        document.getElementById("panel-content").innerHTML = "";
+        return;
+      }
+      showAlert("");
+      try {
+        const data = await apiGet(`/api/v1/admin/${activeTab}`);
+        document.getElementById("status-line").textContent = `Connected • Last updated ${new Date().toLocaleTimeString()}`;
+        if (activeTab === "overview") renderOverview(data);
+        else if (activeTab === "tenants") renderTenants(data);
+        else if (activeTab === "onboarding") renderOnboarding(data);
+        else if (activeTab === "processing") renderProcessing(data);
+      } catch (err) {
+        showAlert(`Admin API error: ${err.message}`, true);
+      }
+    }
+
+    document.getElementById("auth-form").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const val = document.getElementById("token-input").value.trim();
+      if (val) sessionStorage.setItem(TOKEN_KEY, val);
+      loadTab();
+    });
+    document.getElementById("refresh-btn").addEventListener("click", loadTab);
+    document.getElementById("logout-btn").addEventListener("click", () => {
+      sessionStorage.removeItem(TOKEN_KEY);
+      document.getElementById("token-input").value = "";
+      loadTab();
+    });
+    document.querySelectorAll(".tab-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        activeTab = btn.dataset.tab;
+        document.querySelectorAll(".tab-btn").forEach(b => b.setAttribute("aria-selected", String(b === btn)));
+        loadTab();
+      });
+    });
+
+    if (getToken()) {
+      document.getElementById("token-input").value = getToken();
+      loadTab();
+    } else {
+      loadTab();
+    }
+  </script>
+</body>
+</html>
