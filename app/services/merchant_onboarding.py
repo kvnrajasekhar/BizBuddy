@@ -513,53 +513,61 @@ class MerchantOnboardingService:
     # Multi-Modal MSME Intake & Validation
     # =========================================================================
 
+    async def _generate_extraction(self, contents: List[Any], label: str) -> Dict[str, Any]:
+        """Run Gemini structured extraction with fallback model and safe error handling."""
+        from app.utils.client import get_genai_client
+        from google.genai import types
+
+        primary_model = settings.EXTRACTOR_MODEL or "gemini-3.8-flash"
+        fallback_model = settings.ROUTER_MODEL or "gemini-3.5-flash-lite"
+        models = [primary_model] if primary_model == fallback_model else [primary_model, fallback_model]
+
+        for model_name in models:
+            try:
+                res = get_genai_client().models.generate_content(
+                    model=model_name,
+                    contents=contents,
+                    config=types.GenerateContentConfig(
+                        response_mime_type="application/json",
+                        response_schema=MSMEExtraction,
+                        temperature=0.1,
+                    ),
+                )
+                return self._decode_extraction_response(res.text)
+            except Exception as e:
+                logger.warning("Gemini %s extraction failed on %s (%s: %s)", label, model_name, type(e).__name__, e)
+        return {}
+
     async def _extract_from_audio(self, media_bytes: bytes, lang: str = "te") -> Dict[str, Any]:
         """
         Transcribes and extracts MSME onboarding details from vernacular voice notes using Gemini.
         Auto-detects spoken language (e.g. ta, te, hi, kn, en).
         """
-        from google.genai.errors import APIError
+        from app.utils.media import detect_mime_type_from_bytes
+        from google.genai import types
 
-        try:
-            from app.utils.client import get_genai_client
-            from app.utils.media import detect_mime_type_from_bytes
-            from google.genai import types
-            client = get_genai_client()
-            audio_mime = detect_mime_type_from_bytes(media_bytes) or "audio/ogg"
-            prompt = (
-                "You are an MSME onboarding specialist for Indian merchants.\n"
-                "The user is speaking in an Indian language (Telugu, Hindi, Tamil, Kannada, Gujarati, Marathi, Bengali, Malayalam, Punjabi, or English).\n"
-                "Listen to the audio note and extract the following JSON fields:\n"
-                "- detected_language: 2-letter language code of the spoken audio ('ta', 'te', 'hi', 'kn', 'gu', 'mr', 'bn', 'ml', 'pa', 'en')\n"
-                "- business_name: Exact name of the shop / firm / business spoken\n"
-                "- owner_name: Name of the owner / proprietor if spoken\n"
-                "- address: City, town, district, or state if spoken\n"
-                "- gstin: 15-character GSTIN if spoken\n"
-                "- udyam_reg_no: Udyam Registration Number if spoken\n"
-                "- pincode: 6-digit postal code if spoken\n"
-                "- upi_vpa: UPI ID if spoken\n\n"
-                "CRITICAL INSTRUCTIONS:\n"
-                "1. If any field is not clearly spoken, set it to null. NEVER make up, invent, or guess details.\n"
-                "2. Accurately detect the spoken language in detected_language.\n"
-                "Return JSON only."
-            )
-            res = client.models.generate_content(
-                model=settings.EXTRACTOR_MODEL or "gemini-3.8-flash",
-                contents=[
-                    types.Part.from_bytes(data=media_bytes, mime_type=audio_mime),
-                    prompt,
-                ],
-                config=types.GenerateContentConfig(
-                    response_mime_type="application/json",
-                    response_schema=MSMEExtraction,
-                    temperature=0.1,
-                ),
-            )
-            return self._decode_extraction_response(res.text)
-        except (APIError, ValidationError) as e:
-            logger.warning("Gemini audio extraction failed (%s)", type(e).__name__)
-
-        return {}
+        audio_mime = detect_mime_type_from_bytes(media_bytes) or "audio/ogg"
+        prompt = (
+            "You are an MSME onboarding specialist for Indian merchants.\n"
+            "The user is speaking in an Indian language (Telugu, Hindi, Tamil, Kannada, Gujarati, Marathi, Bengali, Malayalam, Punjabi, or English).\n"
+            "Listen to the audio note and extract the following JSON fields:\n"
+            "- detected_language: 2-letter language code of the spoken audio ('ta', 'te', 'hi', 'kn', 'gu', 'mr', 'bn', 'ml', 'pa', 'en')\n"
+            "- business_name: Exact name of the shop / firm / business spoken\n"
+            "- owner_name: Name of the owner / proprietor if spoken\n"
+            "- address: City, town, district, or state if spoken\n"
+            "- gstin: 15-character GSTIN if spoken\n"
+            "- udyam_reg_no: Udyam Registration Number if spoken\n"
+            "- pincode: 6-digit postal code if spoken\n"
+            "- upi_vpa: UPI ID if spoken\n\n"
+            "CRITICAL INSTRUCTIONS:\n"
+            "1. If any field is not clearly spoken, set it to null. NEVER make up, invent, or guess details.\n"
+            "2. Accurately detect the spoken language in detected_language.\n"
+            "Return JSON only."
+        )
+        return await self._generate_extraction(
+            [types.Part.from_bytes(data=media_bytes, mime_type=audio_mime), prompt],
+            "audio",
+        )
 
     async def _extract_from_image(
         self,
@@ -570,49 +578,32 @@ class MerchantOnboardingService:
         """
         Extracts MSME details from an uploaded visiting card, shop board, GST cert, or Udyam cert photo using Gemini multimodal.
         """
-        from google.genai.errors import APIError
+        from app.utils.media import detect_mime_type_from_bytes
+        from google.genai import types
 
-        try:
-            from app.utils.client import get_genai_client
-            from app.utils.media import detect_mime_type_from_bytes
-            from google.genai import types
-            client = get_genai_client()
-            raw_mime = mime_type
-            if not raw_mime or raw_mime.split(";")[0].strip().lower() == "application/octet-stream":
-                raw_mime = detect_mime_type_from_bytes(media_bytes) or "image/jpeg"
-            mime = raw_mime.split(";")[0].strip().lower()
-            prompt = (
-                "You are an MSME document reader for Indian business onboarding.\n"
-                "Extract the following business fields in JSON from this image (Visiting Card, Shop Board, GSTIN Certificate, or Udyam Certificate):\n"
-                "- business_name: Business / Shop / Firm name\n"
-                "- owner_name: Name of owner / proprietor\n"
-                "- gstin: 15-character Indian GSTIN\n"
-                "- udyam_reg_no: Udyam registration number\n"
-                "- address: City, town, state, or full address\n"
-                "- pincode: 6-digit postal code\n"
-                "- upi_vpa: UPI VPA / QR payment ID\n"
-                "Set unstated fields to null. Return JSON only."
-            )
-            contents: List[Any] = [
-                types.Part.from_bytes(data=media_bytes, mime_type=mime),
-                prompt,
-            ]
-            if caption and caption.strip():
-                contents.append(f"Image caption from user: {caption.strip()}")
-            res = client.models.generate_content(
-                model=settings.EXTRACTOR_MODEL or "gemini-3.8-flash",
-                contents=contents,
-                config=types.GenerateContentConfig(
-                    response_mime_type="application/json",
-                    response_schema=MSMEExtraction,
-                    temperature=0.1,
-                ),
-            )
-            return self._decode_extraction_response(res.text)
-        except (APIError, ValidationError) as e:
-            logger.warning("Gemini image OCR extraction failed (%s)", type(e).__name__)
-
-        return {}
+        raw_mime = mime_type
+        if not raw_mime or raw_mime.split(";")[0].strip().lower() == "application/octet-stream":
+            raw_mime = detect_mime_type_from_bytes(media_bytes) or "image/jpeg"
+        mime = raw_mime.split(";")[0].strip().lower()
+        prompt = (
+            "You are an MSME document reader for Indian business onboarding.\n"
+            "Extract the following business fields in JSON from this image (Visiting Card, Shop Board, GSTIN Certificate, or Udyam Certificate):\n"
+            "- business_name: Business / Shop / Firm name\n"
+            "- owner_name: Name of owner / proprietor\n"
+            "- gstin: 15-character Indian GSTIN\n"
+            "- udyam_reg_no: Udyam registration number\n"
+            "- address: City, town, state, or full address\n"
+            "- pincode: 6-digit postal code\n"
+            "- upi_vpa: UPI VPA / QR payment ID\n"
+            "Set unstated fields to null. Return JSON only."
+        )
+        contents: List[Any] = [
+            types.Part.from_bytes(data=media_bytes, mime_type=mime),
+            prompt,
+        ]
+        if caption and caption.strip():
+            contents.append(f"Image caption from user: {caption.strip()}")
+        return await self._generate_extraction(contents, "image OCR")
 
     @staticmethod
     def _decode_extraction_response(response_text: Optional[str]) -> Dict[str, Any]:
@@ -622,47 +613,29 @@ class MerchantOnboardingService:
 
     async def _extract_from_text_with_gemini(self, text: str) -> Dict[str, Any]:
         """Extract business onboarding details from text using Gemini multimodal/LLM processing."""
-        from google.genai.errors import APIError
-
-        try:
-            from app.utils.client import get_genai_client
-            from google.genai import types
-
-            prompt = (
-                "You are an MSME onboarding specialist for Indian merchants.\n"
-                "The user may write in English, Telugu, Hindi, or transliterated Telugish/Hinglish "
-                "(either natural conversational sentences or labelled fields like 'Shop: ..., Owner: ...').\n"
-                "Extract the following JSON fields from the user's message:\n"
-                "- detected_language: 2-letter language code ('te', 'hi', 'en')\n"
-                "- business_name: Exact name of the shop / firm / business\n"
-                "- owner_name: Name of the owner / proprietor if mentioned\n"
-                "- address: City, town, district, state, or full address if mentioned\n"
-                "- pincode: 6-digit postal code if mentioned\n"
-                "- upi_vpa: UPI ID if mentioned\n"
-                "- gstin: 15-character GSTIN if mentioned\n"
-                "- udyam_reg_no: Udyam Registration Number if mentioned\n"
-                "- pan: PAN number if mentioned\n\n"
-                "CRITICAL INSTRUCTIONS:\n"
-                "1. Return only the fields supported by the message; use null for everything else. Never guess or invent details.\n"
-                "2. Do not include filler phrases such as 'my shop name is' or 'name is' in business_name.\n"
-                "3. Keep locations separate from business_name. For example, "
-                "'shop name is Sivasai Textiles in Guntur' means business_name='Sivasai Textiles' "
-                "and address='Guntur, Andhra Pradesh'.\n"
-                "Return JSON only."
-            )
-            response = get_genai_client().models.generate_content(
-                model=settings.EXTRACTOR_MODEL or "gemini-3.8-flash",
-                contents=[prompt, text],
-                config=types.GenerateContentConfig(
-                    response_mime_type="application/json",
-                    response_schema=MSMEExtraction,
-                    temperature=0.1,
-                ),
-            )
-            return self._decode_extraction_response(response.text)
-        except (APIError, ValidationError) as e:
-            logger.warning("Gemini text extraction failed (%s)", type(e).__name__)
-            return {}
+        prompt = (
+            "You are an MSME onboarding specialist for Indian merchants.\n"
+            "The user may write in English, Telugu, Hindi, or transliterated Telugish/Hinglish "
+            "(either natural conversational sentences or labelled fields like 'Shop: ..., Owner: ...').\n"
+            "Extract the following JSON fields from the user's message:\n"
+            "- detected_language: 2-letter language code ('te', 'hi', 'en')\n"
+            "- business_name: Exact name of the shop / firm / business\n"
+            "- owner_name: Name of the owner / proprietor if mentioned\n"
+            "- address: City, town, district, state, or full address if mentioned\n"
+            "- pincode: 6-digit postal code if mentioned\n"
+            "- upi_vpa: UPI ID if mentioned\n"
+            "- gstin: 15-character GSTIN if mentioned\n"
+            "- udyam_reg_no: Udyam Registration Number if mentioned\n"
+            "- pan: PAN number if mentioned\n\n"
+            "CRITICAL INSTRUCTIONS:\n"
+            "1. Return only the fields supported by the message; use null for everything else. Never guess or invent details.\n"
+            "2. Do not include filler phrases such as 'my shop name is' or 'name is' in business_name.\n"
+            "3. Keep locations separate from business_name. For example, "
+            "'shop name is Sivasai Textiles in Guntur' means business_name='Sivasai Textiles' "
+            "and address='Guntur, Andhra Pradesh'.\n"
+            "Return JSON only."
+        )
+        return await self._generate_extraction([prompt, text], "text")
 
     async def _process_msme_intake(
         self,
