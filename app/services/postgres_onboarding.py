@@ -182,7 +182,7 @@ class PostgresOnboardingStore:
                 """,
                 (phone,),
             ).fetchone()
-            if current is None or current["lease_token"] != token:
+            if current is None or str(current["lease_token"]) != token:
                 raise OnboardingLeaseLost("The onboarding session lease is no longer current")
 
             if activate_merchant:
