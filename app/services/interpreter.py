@@ -4,7 +4,7 @@ from typing import Any, List, Optional, Union
 from google.genai import types
 from app.schemas.transaction import ExtractionResponse, TransactionCandidate
 from app.utils.client import get_genai_client
-from app.utils.media import detect_mime_type
+from app.utils.media import detect_mime_type, detect_mime_type_from_bytes
 from app.core.config import settings
 
 class ExtractionVersion(str, Enum):
@@ -88,14 +88,29 @@ class InterpreterService:
     ) -> ExtractionResponse:
         contents: List[Any] = []
 
+        normalized_input_mime = (mime_type or "").split(";")[0].strip().lower()
+        is_missing_or_generic_mime = (
+            not normalized_input_mime or normalized_input_mime == "application/octet-stream"
+        )
+
         if media_path:
             p = Path(media_path)
             if p.exists():
                 file_bytes = p.read_bytes()
-                mime = mime_type or detect_mime_type(p)
-                contents.append(types.Part.from_bytes(data=file_bytes, mime_type=mime))
-        elif media_bytes and mime_type:
-            contents.append(types.Part.from_bytes(data=media_bytes, mime_type=mime_type))
+                effective_mime = (
+                    detect_mime_type(p, file_bytes=file_bytes)
+                    if is_missing_or_generic_mime
+                    else mime_type.strip()
+                )
+                if effective_mime and effective_mime != "application/octet-stream":
+                    contents.append(types.Part.from_bytes(data=file_bytes, mime_type=effective_mime))
+        elif media_bytes:
+            effective_mime = mime_type.strip() if mime_type else None
+            if is_missing_or_generic_mime:
+                effective_mime = detect_mime_type_from_bytes(media_bytes) or effective_mime
+            effective_normalized = (effective_mime or "").split(";")[0].strip().lower()
+            if effective_mime and effective_normalized != "application/octet-stream":
+                contents.append(types.Part.from_bytes(data=media_bytes, mime_type=effective_mime))
 
         user_prompt = ""
         if raw_text:

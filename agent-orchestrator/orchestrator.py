@@ -283,7 +283,12 @@ def orchestrate_inbound_message(
                 raw_msg,
                 re.I,
             )
-            and not re.search(r"\b(sold|sell|sale|bought|purchase|ammanu|becha|add|added|produce|manufactured)\b", raw_msg, re.I)
+            and not re.search(
+                r"\b(sold|sell|sale|bought|purchase|ammanu|becha|add|added|produce|manufactured|"
+                r"paid|pay|received|gave|diya|udhaar|credit|cash|upi|baaki|baki)\b|\d",
+                raw_msg,
+                re.I,
+            )
         )
         if is_invoice_request:
             target_txn_id = conversation.get("last_transaction_id")
@@ -339,9 +344,18 @@ def orchestrate_inbound_message(
             )
 
         # 2. Text Cancellation handling (e.g. "Cancel the previous transaction", "cancel all", "రద్దు")
+        is_explicit_cancel_cmd = bool(
+            re.fullmatch(
+                r"(?:cancel(?:\s+(?:all|it|this|previous|last)(?:\s+transaction)?)?|"
+                r"raddu|vaddu|drop|discard|delete|వద్దు|రద్దు|వేండாம்|नहीं)[.!\s]*|[❌🚫]",
+                raw_msg,
+                re.I,
+            )
+            or re.search(r"\bcancel\s+(?:the\s+)?(?:previous|last|all)\b", raw_msg, re.I)
+        )
         if message.message_type == MessageType.TEXT and (
             intent == "cancel_candidate"
-            or re.search(r"\b(cancel|raddu|vaddu|drop|discard|delete)\b|^[❌🚫]|వద్దు|రద్దు|వేండாம்|नहीं", raw_msg, re.I)
+            or is_explicit_cancel_cmd
         ):
             active_list = service.ledger.active_candidates(merchant.merchant_id, service.clock())
             if active_list:

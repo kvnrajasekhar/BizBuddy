@@ -374,3 +374,192 @@ async def test_completed_session_resets_if_merchant_deleted_from_db(monkeypatch)
     assert session_after.step == OnboardingStep.AWAITING_LANGUAGE
     assert out.message_type == MessageType.INTERACTIVE_LIST
     assert "is already active" not in (out.text_content or "")
+
+
+@pytest.mark.asyncio
+async def test_image_with_caption_still_runs_ocr(monkeypatch):
+    service = MerchantOnboardingService(sessions={})
+    phone = "+919876500012"
+    session = service.get_session(phone)
+    session.step = OnboardingStep.AWAITING_MSME_DETAILS
+    session.preferred_language = "en"
+
+    ocr_calls = []
+
+    async def mock_image_ocr(media_bytes, mime_type=None):
+        ocr_calls.append((media_bytes, mime_type))
+        return {
+            "business_name": "Sri Sai Silk House",
+            "owner_name": "Venkatesh",
+            "pincode": "522002",
+        }
+
+    async def fail_if_called(text):
+        raise AssertionError(f"Text LLM fallback should not run when OCR provides business_name: {text}")
+
+    monkeypatch.setattr(service, "_extract_from_image", mock_image_ocr)
+    monkeypatch.setattr(service, "_extract_from_text_with_gemini", fail_if_called)
+
+    msg = InboundMessage(
+        message_id="msg_img_caption_01",
+        tenant_id=phone,
+        sender_phone=phone,
+        message_type=MessageType.IMAGE,
+        media_id="img_123",
+        media_mime_type="image/jpeg",
+        text_content="Here is my visiting card in Guntur, GSTIN: 27AAPFU0939F1ZV",
+    )
+
+    out = await service.handle_onboarding_message(msg, media_bytes=b"\xff\xd8\xff\xe0fakejpeg")
+
+    assert len(ocr_calls) == 1
+    assert session.step == OnboardingStep.AWAITING_CONFIRMATION
+    assert session.business_name == "Sri Sai Silk House"
+    assert session.owner_name == "Venkatesh"
+    assert session.gstin == "27AAPFU0939F1ZV"
+    assert session.business_address == "Guntur, Andhra Pradesh"
+    assert out.message_type == MessageType.INTERACTIVE_BUTTON
+
+
+@pytest.mark.asyncio
+async def test_document_with_caption_still_runs_ocr(monkeypatch):
+    service = MerchantOnboardingService(sessions={})
+    phone = "+919876500013"
+    session = service.get_session(phone)
+    session.step = OnboardingStep.AWAITING_MSME_DETAILS
+    session.preferred_language = "en"
+
+    ocr_calls = []
+
+    async def mock_doc_ocr(media_bytes, mime_type=None):
+        ocr_calls.append((media_bytes, mime_type))
+        return {
+            "business_name": "Kaveri Handlooms",
+            "udyam_reg_no": "UDYAM-AP-01-0001234",
+        }
+
+    monkeypatch.setattr(service, "_extract_from_image", mock_doc_ocr)
+
+    msg = InboundMessage(
+        message_id="msg_doc_caption_01",
+        tenant_id=phone,
+        sender_phone=phone,
+        message_type=MessageType.DOCUMENT,
+        media_id="doc_123",
+        media_mime_type="application/pdf",
+        text_content="UPI: kaveri@upi",
+    )
+
+    out = await service.handle_onboarding_message(msg, media_bytes=b"%PDF-1.4\n...")
+
+    assert len(ocr_calls) == 1
+    assert session.step == OnboardingStep.AWAITING_CONFIRMATION
+    assert session.business_name == "Kaveri Handlooms"
+    assert session.udyam_reg_no == "UDYAM-AP-01-0001234"
+    assert session.upi_vpa == "kaveri@upi"
+    assert out.message_type == MessageType.INTERACTIVE_BUTTON
+
+
+@pytest.mark.asyncio
+async def test_image_with_caption_falls_back_to_caption_when_ocr_empty(monkeypatch):
+    service = MerchantOnboardingService(sessions={})
+    phone = "+919876500014"
+    session = service.get_session(phone)
+    session.step = OnboardingStep.AWAITING_MSME_DETAILS
+    session.preferred_language = "en"
+
+    async def mock_empty_ocr(media_bytes, mime_type=None):
+        return {}
+
+    monkeypatch.setattr(service, "_extract_from_image", mock_empty_ocr)
+
+    msg = InboundMessage(
+        message_id="msg_img_caption_fallback",
+        tenant_id=phone,
+        sender_phone=phone,
+        message_type=MessageType.IMAGE,
+        media_id="img_blurry",
+        media_mime_type="image/jpeg",
+        text_content="Shop: Fallback Textiles, Address: Surat, Gujarat",
+    )
+
+    out = await service.handle_onboarding_message(msg, media_bytes=b"\xff\xd8\xff\xe0blurry")
+
+    assert session.step == OnboardingStep.AWAITING_CONFIRMATION
+    assert session.business_name == "Fallback Textiles"
+    assert session.business_address == "Surat"
+    assert out.message_type == MessageType.INTERACTIVE_BUTTON
+
+
+@pytest.mark.asyncio
+async def test_image_with_caption_and_missing_mime_infers_mime_for_ocr(monkeypatch):
+    from types import SimpleNamespace
+    from google.genai import types
+
+    captured_calls = []
+
+    class FakeModels:
+        def generate_content(self, *, model, contents, config):
+            captured_calls.append(contents)
+            return SimpleNamespace(
+                text='{"business_name": "Ananya Silks", "owner_name": "Lakshmi"}'
+            )
+
+    import app.utils.client as client_mod
+
+    monkeypatch.setattr(client_mod, "get_genai_client", lambda: SimpleNamespace(models=FakeModels()))
+
+    service = MerchantOnboardingService(sessions={})
+    phone = "+919876500015"
+    session = service.get_session(phone)
+    session.step = OnboardingStep.AWAITING_MSME_DETAILS
+    session.preferred_language = "en"
+
+    msg = InboundMessage(
+        message_id="msg_img_caption_nomime",
+        tenant_id=phone,
+        sender_phone=phone,
+        message_type=MessageType.IMAGE,
+        media_id="img_nomime",
+        media_mime_type=None,
+        text_content="GSTIN: 27AAPFU0939F1ZV",
+    )
+
+    png_bytes = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"
+    out = await service.handle_onboarding_message(msg, media_bytes=png_bytes)
+
+    assert len(captured_calls) == 1
+    parts = [item for item in captured_calls[0] if isinstance(item, types.Part)]
+    assert len(parts) == 1
+    assert parts[0].inline_data.mime_type == "image/png"
+    assert session.business_name == "Ananya Silks"
+    assert session.owner_name == "Lakshmi"
+    assert session.gstin == "27AAPFU0939F1ZV"
+    assert out.message_type == MessageType.INTERACTIVE_BUTTON
+
+
+
+@pytest.mark.asyncio
+async def test_invalid_gstin_blocks_confirmation_card():
+    service = MerchantOnboardingService(sessions={})
+    phone = "+919876500016"
+    session = service.get_session(phone)
+    session.step = OnboardingStep.AWAITING_MSME_DETAILS
+    session.preferred_language = "en"
+
+    # State code 99 is invalid (valid Indian state codes are 01-38, 97)
+    msg = InboundMessage(
+        message_id="msg_bad_gstin",
+        tenant_id=phone,
+        sender_phone=phone,
+        message_type=MessageType.TEXT,
+        text_content="Shop: Invalid GST Shop, GSTIN: 99AAPFU0939F1ZV",
+    )
+
+    out = await service.handle_onboarding_message(msg)
+
+    assert session.step == OnboardingStep.AWAITING_MSME_DETAILS
+    assert session.confirmation_nonce is None
+    assert out.message_type == MessageType.TEXT
+    assert "Please correct the following details" in (out.text_content or "")
+    assert "GSTIN" in (out.text_content or "")
