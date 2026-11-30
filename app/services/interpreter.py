@@ -132,9 +132,8 @@ class InterpreterService:
                 config=config,
             )
         except Exception as e:
-            # Automatic graceful fallback if primary model hits rate limit or 503
-            err_msg = str(e)
-            if ("429" in err_msg or "503" in err_msg or "RESOURCE_EXHAUSTED" in err_msg) and self.model_name != settings.FALLBACK_MODEL:
+            # Automatic graceful fallback if primary model fails (rate limit, 503, or client/runtime error)
+            if self.model_name != settings.FALLBACK_MODEL:
                 response = self.client.models.generate_content(
                     model=settings.FALLBACK_MODEL,
                     contents=contents,
