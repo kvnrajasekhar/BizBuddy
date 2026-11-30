@@ -522,9 +522,10 @@ class MerchantOnboardingService:
         fallback_model = settings.ROUTER_MODEL or "gemini-3.5-flash-lite"
         models = [primary_model] if primary_model == fallback_model else [primary_model, fallback_model]
 
+        client = get_genai_client()
         for model_name in models:
             try:
-                res = get_genai_client().models.generate_content(
+                res = client.models.generate_content(
                     model=model_name,
                     contents=contents,
                     config=types.GenerateContentConfig(
