@@ -66,14 +66,18 @@ def preference(text: str, previous: Optional[Dict[str, Any]] = None) -> Tuple[st
     return previous.get("detected_language", "en"), previous.get("script_preference", "Latin")
 
 
+ONBOARDING_LANGUAGES: Tuple[str, ...] = ("te", "hi", "en")
+
+
 def get_onboarding_language_list(suggested_lang: str = "en") -> Dict[str, Any]:
     """
     Generates Meta WhatsApp Interactive List payload for language onboarding.
-    Presents up to 10 popular Indian commercial languages in a native bottom-sheet picker.
+    Presents Telugu, Hindi, and English in a native bottom-sheet picker.
     No UK flag and no language mixing in English header.
     """
     rows = []
-    for code, meta in SUPPORTED_LANGUAGES.items():
+    for code in ONBOARDING_LANGUAGES:
+        meta = SUPPORTED_LANGUAGES[code]
         rows.append({
             "id": f"LANG_{code.upper()}",
             "title": f"{meta['native']} ({meta['name']})",
@@ -89,8 +93,8 @@ def get_onboarding_language_list(suggested_lang: str = "en") -> Dict[str, Any]:
         "button_text": "Select Language 🔽",
         "sections": [
             {
-                "title": "Commercial Languages",
-                "rows": rows[:10],
+                "title": "Select Language",
+                "rows": rows,
             }
         ],
     }
@@ -98,7 +102,7 @@ def get_onboarding_language_list(suggested_lang: str = "en") -> Dict[str, Any]:
 
 def get_onboarding_language_options(suggested_lang: str = "en") -> Dict[str, Any]:
     """Generates Meta WhatsApp Interactive button payload for quick 1-tap language choice.
-    Presents up to 3 quick buttons (e.g. suggested vernacular + secondary + English).
+    Presents Telugu, Hindi, and English.
     """
     if suggested_lang == "te":
         header = "🌐 భాషను ఎంచుకోండి / Language Setup"
@@ -120,28 +124,6 @@ def get_onboarding_language_options(suggested_lang: str = "en") -> Dict[str, Any
         buttons = [
             {"id": "LANG_HI", "title": "हिंदी (Hindi) ✅"},
             {"id": "LANG_TE", "title": "తెలుగు (Telugu)"},
-            {"id": "LANG_EN", "title": "English"},
-        ]
-    elif suggested_lang == "ta":
-        header = "🌐 மொழியைத் தேர்ந்தெடுக்கவும் / Language Setup"
-        body = (
-            "வணக்கம்! Clandexis Invisible ERP-க்கு வரவேற்கிறோம்.\n"
-            "உங்கள் வர்த்தகக் கணக்குகளை எந்த மொழியில் நிர்வகிக்க விரும்புகிறீர்கள்?"
-        )
-        buttons = [
-            {"id": "LANG_TA", "title": "தமிழ் (Tamil) ✅"},
-            {"id": "LANG_TE", "title": "తెలుగు (Telugu)"},
-            {"id": "LANG_EN", "title": "English"},
-        ]
-    elif suggested_lang == "gu":
-        header = "🌐 ભાષા પસંદ કરો / Language Setup"
-        body = (
-            "નમસ્તે! Clandexis Invisible ERP માં તમારું સ્વાગત છે.\n"
-            "તમે તમારા વ્યાપારનું સંચાલન કઈ ભાષામાં કરવા માંગો છો?"
-        )
-        buttons = [
-            {"id": "LANG_GU", "title": "ગુજરાતી (Gujarati) ✅"},
-            {"id": "LANG_HI", "title": "हिंदी (Hindi)"},
             {"id": "LANG_EN", "title": "English"},
         ]
     else:

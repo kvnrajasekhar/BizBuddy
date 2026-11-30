@@ -56,7 +56,8 @@ def test_onboarding_language_list_structure():
     assert "భాషను" not in list_payload["header"]  # Telugu removed from English header
     assert len(list_payload["sections"]) == 1
     rows = list_payload["sections"][0]["rows"]
-    assert len(rows) == 10  # Meta 10-row limit
+    assert len(rows) == 3  # Only Telugu, Hindi, English
+    assert [r["id"] for r in rows] == ["LANG_TE", "LANG_HI", "LANG_EN"]
 
     # Verify no UK flag
     for row in rows:

@@ -44,13 +44,10 @@ async def test_dynamic_language_detection_and_picker():
     assert session.preferred_language == "te"
     assert out1.message_type == MessageType.INTERACTIVE_LIST
     assert out1.list_sections is not None
-    assert len(out1.list_sections[0].rows) == 10
-    # Check that Telugu and Tamil are present without UK flags
+    assert len(out1.list_sections[0].rows) == 3
+    # Check that only Telugu, Hindi, and English are present without UK flags
     row_ids = [r.id for r in out1.list_sections[0].rows]
-    assert "LANG_TE" in row_ids
-    assert "LANG_TA" in row_ids
-    assert "LANG_KN" in row_ids
-    assert "LANG_HI" in row_ids
+    assert row_ids == ["LANG_TE", "LANG_HI", "LANG_EN"]
     for r in out1.list_sections[0].rows:
         assert "🇬🇧" not in r.title
 
@@ -72,10 +69,12 @@ async def test_frictionless_language_selection_no_pin():
     out_lang = await service.handle_onboarding_message(msg_lang)
     session = service.get_session(phone)
 
-    # Directly proceeds to MSME details without PIN friction
+    # Directly proceeds to MSME details without PIN friction and without asking for Udyam/GST
     assert session.preferred_language == "te"
     assert session.step == OnboardingStep.AWAITING_MSME_DETAILS
-    assert "మీ MSME వ్యాపార వివరాలు నమోదు చేయండి" in (out_lang.text_content or "")
+    assert "మీ వ్యాపార వివరాలు నమోదు చేయండి" in (out_lang.text_content or "")
+    assert "Udyam" not in (out_lang.text_content or "")
+    assert "GST" not in (out_lang.text_content or "")
 
 
 @pytest.mark.asyncio
@@ -144,12 +143,22 @@ async def test_msme_edit_details_retains_data():
 
 
 @pytest.mark.asyncio
-async def test_msme_collection_via_text_and_confirmation_card():
+async def test_msme_collection_via_text_and_confirmation_card(monkeypatch):
     service = MerchantOnboardingService(sessions={})
     phone = "+919876500003"
     session = service.get_session(phone)
     session.step = OnboardingStep.AWAITING_MSME_DETAILS
     session.preferred_language = "te"
+
+    async def mock_extract_text(input_text):
+        return {
+            "business_name": "Sri Venkateswara Handlooms",
+            "owner_name": "K Rajaiah",
+            "upi_vpa": "srivenkateswara@upi",
+            "address": "Guntur, Andhra Pradesh",
+        }
+
+    monkeypatch.setattr(service, "_extract_from_text_with_gemini", mock_extract_text)
 
     # User sends details as conversational text mentioning Guntur
     msg_details = InboundMessage(
@@ -159,7 +168,6 @@ async def test_msme_collection_via_text_and_confirmation_card():
         message_type=MessageType.TEXT,
         text_content=(
             "Shop: Sri Venkateswara Handlooms, Owner: K Rajaiah, "
-            "Udyam: UDYAM-TS-04-0019284, GSTIN: 27AAPFU0939F1ZV, "
             "UPI: srivenkateswara@upi, Address: Guntur, Andhra Pradesh"
         ),
     )
@@ -169,10 +177,9 @@ async def test_msme_collection_via_text_and_confirmation_card():
     assert session.step == OnboardingStep.AWAITING_CONFIRMATION
     assert session.business_name == "Sri Venkateswara Handlooms"
     assert session.owner_name == "K Rajaiah"
-    assert session.udyam_reg_no == "UDYAM-TS-04-0019284"
-    assert session.gstin == "27AAPFU0939F1ZV"
     assert session.upi_vpa == "srivenkateswara@upi"
     assert "Guntur" in (session.business_address or "")
+    assert "ఐచ్ఛికం" in (out_card.interactive_body or "")
 
     assert out_card.message_type == MessageType.INTERACTIVE_BUTTON
     assert "వ్యాపార వివరాల నిర్ధారణ" in (out_card.interactive_header or "")
@@ -192,7 +199,10 @@ async def test_natural_language_shop_name_uses_structured_extraction(monkeypatch
 
     async def mock_extract(input_text):
         model_inputs.append(input_text)
-        return {"business_name": "name is Sivasai Textiles in Guntur"}
+        return {
+            "business_name": "Sivasai Textiles",
+            "address": "Guntur, Andhra Pradesh",
+        }
 
     monkeypatch.setattr(service, "_extract_from_text_with_gemini", mock_extract)
     msg = InboundMessage(
@@ -209,6 +219,42 @@ async def test_natural_language_shop_name_uses_structured_extraction(monkeypatch
     assert session.business_name == "Sivasai Textiles"
     assert session.business_address == "Guntur, Andhra Pradesh"
     assert out.message_type == MessageType.INTERACTIVE_BUTTON
+
+
+@pytest.mark.asyncio
+async def test_msme_collection_via_image_with_caption_uses_multimodal_ocr(monkeypatch):
+    service = MerchantOnboardingService(sessions={})
+    phone = "+919876500012"
+    session = service.get_session(phone)
+    session.step = OnboardingStep.AWAITING_MSME_DETAILS
+    session.preferred_language = "en"
+    image_calls = []
+
+    async def mock_extract_image(media_bytes, mime_type=None, caption=None):
+        image_calls.append((media_bytes, mime_type, caption))
+        return {
+            "business_name": "Balaji Silk House",
+            "owner_name": "Suresh",
+            "address": "Hyderabad",
+        }
+
+    monkeypatch.setattr(service, "_extract_from_image", mock_extract_image)
+    msg = InboundMessage(
+        message_id="msg_img_caption",
+        tenant_id=phone,
+        sender_phone=phone,
+        message_type=MessageType.IMAGE,
+        media_id="img_123",
+        media_mime_type="image/jpeg",
+        text_content="my visiting card",
+    )
+
+    out = await service.handle_onboarding_message(msg, media_bytes=b"fake_jpeg_bytes")
+
+    assert image_calls == [(b"fake_jpeg_bytes", "image/jpeg", "my visiting card")]
+    assert session.step == OnboardingStep.AWAITING_CONFIRMATION
+    assert session.business_name == "Balaji Silk House"
+    assert "Optional:" in (out.interactive_body or "")
 
 
 @pytest.mark.asyncio

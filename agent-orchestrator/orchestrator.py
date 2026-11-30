@@ -646,7 +646,7 @@ def orchestrate_inbound_message(
 
     if tx.transaction_type in ("query", "unknown"):
         ai_reply = tx.clarification_question or (
-            "This request cannot post a transaction. Use the dashboard for unsupported reports."
+            "This request cannot post a transaction. Please send a sale, purchase, payment, stock update, or ask a question about your ledger."
         )
         if "nothing posted" not in ai_reply.lower():
             ai_reply = f"{ai_reply}\n\n(Nothing posted to ledger.)"

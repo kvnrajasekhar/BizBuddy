@@ -19,6 +19,7 @@ from uuid import uuid4
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from app.services.conversation_language import (
+    ONBOARDING_LANGUAGES,
     SUPPORTED_LANGUAGES,
     get_onboarding_language_list,
     get_onboarding_language_options,
@@ -52,22 +53,6 @@ def _is_onboarding_action_id(action_id: str) -> bool:
         action_id.startswith(("MSME_ONBOARD_", "LANG_"))
         or action_id in ("PIN_SKIP", "ONBOARD_START", "ONBOARD_RESET", "RESET")
     )
-
-
-_CITY_ADDRESS_MAP = {
-    "Guntur": "Guntur, Andhra Pradesh",
-    "Dharmavaram": "Dharmavaram, Andhra Pradesh",
-    "Vijayawada": "Vijayawada, Andhra Pradesh",
-    "Hyderabad": "Hyderabad, Telangana",
-    "Sircilla": "Sircilla, Telangana",
-    "Surat": "Surat, Gujarat",
-    "Coimbatore": "Coimbatore, Tamil Nadu",
-    "Madurai": "Madurai, Tamil Nadu",
-    "Tiruppur": "Tiruppur, Tamil Nadu",
-    "Varanasi": "Varanasi, Uttar Pradesh",
-    "Jaipur": "Jaipur, Rajasthan",
-    "Ludhiana": "Ludhiana, Punjab",
-}
 
 
 class MSMEExtraction(BaseModel):
@@ -292,7 +277,7 @@ class MerchantOnboardingService:
         # Step A: Language Selection
         if button_id.startswith("LANG_"):
             lang_code = button_id.replace("LANG_", "").lower()
-            chosen_lang = lang_code if lang_code in SUPPORTED_LANGUAGES else "en"
+            chosen_lang = lang_code if lang_code in ONBOARDING_LANGUAGES else "en"
             chosen_script = SUPPORTED_LANGUAGES.get(chosen_lang, {}).get("default_script", "Latin")
             session.preferred_language = chosen_lang
             session.script_preference = chosen_script
@@ -437,13 +422,13 @@ class MerchantOnboardingService:
                 )
             else:
                 text = (
-                    f"🏢 *మీ MSME వ్యాపార వివరాలు నమోదు చేయండి*\n"
+                    f"🏢 *మీ వ్యాపార వివరాలు నమోదు చేయండి*\n"
                     f"━━━━━━━━━━━━━━━━━━━\n"
                     f"అత్యంత సులభమైన పద్ధతి:\n"
-                    f"📸 మీ *Udyam సర్టిఫికెట్*, *GST సర్టిఫికెట్* లేదా *విజిటింగ్ కార్డు* ఫోటోను ఇక్కడే పంపండి.\n\n"
-                    f"లేదా వాయిస్ మెసేజ్ ద్వారా చెప్పండి:\n"
-                    f"🎙️ 'నా షాపు పేరు శ్రీ లక్ష్మి హ్యాండ్‌లూమ్స్, ఓనర్ రమేష్, చిరునామా గుంటూరు...'\n\n"
-                    f"లేదా వివరాలను నేరుగా మెసేజ్ చేయండి."
+                    f"🎙️ వాయిస్ మెసేజ్ ద్వారా చెప్పండి:\n"
+                    f"'నా షాపు పేరు శ్రీ లక్ష్మి హ్యాండ్‌లూమ్స్, ఓనర్ రమేష్, చిరునామా గుంటూరు...'\n\n"
+                    f"📸 లేదా మీ *విజిటింగ్ కార్డు* / *షాపు బోర్డు* ఫోటో పంపండి.\n"
+                    f"✍️ లేదా వివరాలను నేరుగా మెసేజ్ చేయండి."
                 )
         elif lang == "hi":
             if editing:
@@ -457,38 +442,18 @@ class MerchantOnboardingService:
                 )
             else:
                 text = (
-                    f"🏢 *अपने MSME व्यापार का विवरण दर्ज करें*\n"
+                    f"🏢 *अपने व्यापार का विवरण दर्ज करें*\n"
                     f"━━━━━━━━━━━━━━━━━━━\n"
                     f"सबसे आसान तरीका:\n"
-                    f"📸 अपने *Udyam सर्टिफिकेट*, *GST सर्टिफिकेट* या *विजिटिंग कार्ड* का फोटो भेजें।\n\n"
-                    f"या बोलकर वॉयस नोट भेजें:\n"
-                    f"🎙️ 'मेरी दुकान का नाम मोहन टेक्सटाइल्स, मालिक मोहन लाल, पता सूरत...'\n\n"
-                    f"या टाइप करके भेजें।"
-                )
-        elif lang == "ta":
-            if editing:
-                text = (
-                    f"✏️ *வணிக விவரங்களை திருத்துதல்*\n"
-                    f"━━━━━━━━━━━━━━━━━━━\n"
-                    f"முன்பு பதிவு செய்த விவரங்கள் பாதுகாக்கப்படுகின்றன.\n\n"
-                    f"நீங்கள் மாற்ற விரும்பும் விவரங்களை குரல் குறிப்பு அல்லது செய்தியாக அனுப்பவும்:\n"
-                    f"🎙️ எ.கா: 'கடை பெயர்...' அல்லது 'முகவரி கோயம்புத்தூர்'.\n\n"
-                    f"நாங்கள் உடனே புதுப்பிப்போம்."
-                )
-            else:
-                text = (
-                    f"🏢 *உங்கள் MSME வணிக விவரங்களை பதிவு செய்யவும்*\n"
-                    f"━━━━━━━━━━━━━━━━━━━\n"
-                    f"எளிய வழி:\n"
-                    f"📸 உங்கள் *Udyam*, *GST* அல்லது *விசிட்டிங் கார்டு* புகைப்படத்தை அனுப்பவும்.\n\n"
-                    f"அல்லது குரல் குறிப்பு மூலம் கூறவும்:\n"
-                    f"🎙️ 'கடை பெயர் ஸ்ரீ பாலாஜி டெக்ஸ்டைல்ஸ், உரிமையாளர்...' \n\n"
-                    f"அல்லது தட்டச்சு செய்து அனுப்பவும்."
+                    f"🎙️ बोलकर वॉयस नोट भेजें:\n"
+                    f"'मेरी दुकान का नाम मोहन टेक्सटाइल्स, मालिक मोहन लाल, पता सूरत...'\n\n"
+                    f"📸 या अपने *विजिटिंग कार्ड* / *दुकान के बोर्ड* का फोटो भेजें।\n"
+                    f"✍️ या टाइप करके भेजें।"
                 )
         else:
             if editing:
                 text = (
-                    f"✏️ *Edit MSME Business Details*\n"
+                    f"✏️ *Edit Business Details*\n"
                     f"━━━━━━━━━━━━━━━━━━━\n"
                     f"Previously entered details are safely preserved.\n\n"
                     f"Please state what you'd like to update:\n"
@@ -497,13 +462,13 @@ class MerchantOnboardingService:
                 )
             else:
                 text = (
-                    f"🏢 *Register Your MSME Business Details*\n"
+                    f"🏢 *Register Your Business Details*\n"
                     f"━━━━━━━━━━━━━━━━━━━\n"
                     f"The fastest way:\n"
-                    f"📸 Simply send a photo of your *Udyam Certificate*, *GST Certificate*, or *Visiting Card*.\n\n"
-                    f"Or send a quick Voice Note:\n"
-                    f"🎙️ 'My shop name is Sri Balaji Textiles, Owner Balaji, Guntur, GST 36...'\n\n"
-                    f"Or type the details directly."
+                    f"🎙️ Send a quick Voice Note:\n"
+                    f"'My shop name is Sri Balaji Textiles, Owner Balaji, Guntur'\n\n"
+                    f"📸 Or send a photo of your *Visiting Card* or *Shop Board*.\n"
+                    f"✍️ Or type your business name, owner name, and city directly."
                 )
 
         return OutboundMessage(
@@ -594,9 +559,14 @@ class MerchantOnboardingService:
 
         return {}
 
-    async def _extract_from_image(self, media_bytes: bytes, mime_type: Optional[str] = None) -> Dict[str, Any]:
+    async def _extract_from_image(
+        self,
+        media_bytes: bytes,
+        mime_type: Optional[str] = None,
+        caption: Optional[str] = None,
+    ) -> Dict[str, Any]:
         """
-        Extracts MSME details from an uploaded visiting card, GST cert, or Udyam cert photo using Gemini multimodal.
+        Extracts MSME details from an uploaded visiting card, shop board, GST cert, or Udyam cert photo using Gemini multimodal.
         """
         from google.genai.errors import APIError
 
@@ -607,7 +577,7 @@ class MerchantOnboardingService:
             mime = (mime_type or "image/jpeg").split(";")[0].strip().lower()
             prompt = (
                 "You are an MSME document reader for Indian business onboarding.\n"
-                "Extract the following business fields in JSON from this image (Visiting Card, GSTIN Certificate, or Udyam Certificate):\n"
+                "Extract the following business fields in JSON from this image (Visiting Card, Shop Board, GSTIN Certificate, or Udyam Certificate):\n"
                 "- business_name: Business / Shop / Firm name\n"
                 "- owner_name: Name of owner / proprietor\n"
                 "- gstin: 15-character Indian GSTIN\n"
@@ -617,12 +587,15 @@ class MerchantOnboardingService:
                 "- upi_vpa: UPI VPA / QR payment ID\n"
                 "Set unstated fields to null. Return JSON only."
             )
+            contents: List[Any] = [
+                types.Part.from_bytes(data=media_bytes, mime_type=mime),
+                prompt,
+            ]
+            if caption and caption.strip():
+                contents.append(f"Image caption from user: {caption.strip()}")
             res = client.models.generate_content(
                 model=settings.EXTRACTOR_MODEL or "gemini-3.8-flash",
-                contents=[
-                    types.Part.from_bytes(data=media_bytes, mime_type=mime),
-                    prompt,
-                ],
+                contents=contents,
                 config=types.GenerateContentConfig(
                     response_mime_type="application/json",
                     response_schema=MSMEExtraction,
@@ -642,7 +615,7 @@ class MerchantOnboardingService:
         return MSMEExtraction.model_validate_json(response_text).model_dump(exclude_none=True)
 
     async def _extract_from_text_with_gemini(self, text: str) -> Dict[str, Any]:
-        """Extract natural-language details without treating filler as part of a name."""
+        """Extract business onboarding details from text using Gemini multimodal/LLM processing."""
         from google.genai.errors import APIError
 
         try:
@@ -650,12 +623,26 @@ class MerchantOnboardingService:
             from google.genai import types
 
             prompt = (
-                "Extract Indian small-business onboarding details from the user's message. "
-                "Return only the fields supported by the message; use null for everything else. "
-                "Do not guess, expand abbreviations, or include phrases such as 'name is' in a business name. "
-                "Keep locations separate from business_name. For example, "
+                "You are an MSME onboarding specialist for Indian merchants.\n"
+                "The user may write in English, Telugu, Hindi, or transliterated Telugish/Hinglish "
+                "(either natural conversational sentences or labelled fields like 'Shop: ..., Owner: ...').\n"
+                "Extract the following JSON fields from the user's message:\n"
+                "- detected_language: 2-letter language code ('te', 'hi', 'en')\n"
+                "- business_name: Exact name of the shop / firm / business\n"
+                "- owner_name: Name of the owner / proprietor if mentioned\n"
+                "- address: City, town, district, state, or full address if mentioned\n"
+                "- pincode: 6-digit postal code if mentioned\n"
+                "- upi_vpa: UPI ID if mentioned\n"
+                "- gstin: 15-character GSTIN if mentioned\n"
+                "- udyam_reg_no: Udyam Registration Number if mentioned\n"
+                "- pan: PAN number if mentioned\n\n"
+                "CRITICAL INSTRUCTIONS:\n"
+                "1. Return only the fields supported by the message; use null for everything else. Never guess or invent details.\n"
+                "2. Do not include filler phrases such as 'my shop name is' or 'name is' in business_name.\n"
+                "3. Keep locations separate from business_name. For example, "
                 "'shop name is Sivasai Textiles in Guntur' means business_name='Sivasai Textiles' "
-                "and address='Guntur, Andhra Pradesh'."
+                "and address='Guntur, Andhra Pradesh'.\n"
+                "Return JSON only."
             )
             response = get_genai_client().models.generate_content(
                 model=settings.EXTRACTOR_MODEL or "gemini-3.8-flash",
@@ -684,7 +671,7 @@ class MerchantOnboardingService:
         extracted = {}
 
         # 1. Structured WhatsApp Flows JSON Payload
-        if message.text_content and message.text_content.startswith("{"):
+        if message.text_content and message.text_content.strip().startswith("{"):
             try:
                 flow_data = json.loads(message.text_content)
                 if isinstance(flow_data, dict):
@@ -700,20 +687,7 @@ class MerchantOnboardingService:
             except json.JSONDecodeError:
                 logger.info("Ignoring malformed WhatsApp Flow JSON onboarding payload")
 
-        # 2. Explicitly labelled text fields and natural-language extraction
-        if not extracted and message.text_content:
-            text = message.text_content
-            extracted = self._extract_from_text(text)
-            if not extracted.get("business_name"):
-                model_extracted = await self._extract_from_text_with_gemini(text)
-                if model_extracted.get("business_name"):
-                    model_extracted["business_name"] = self._normalize_business_name(
-                        model_extracted["business_name"],
-                        model_extracted,
-                    )
-                extracted.update({key: value for key, value in model_extracted.items() if value})
-
-        # 3. Audio Voice Note
+        # 2. Audio Voice Note (multimodal Gemini extraction)
         if not extracted and message.message_type == MessageType.AUDIO and media_bytes:
             extracted = await self._extract_from_audio(media_bytes, session.preferred_language)
             if extracted.get("detected_language"):
@@ -722,10 +696,17 @@ class MerchantOnboardingService:
                     session.preferred_language = det_lang
                     session.script_preference = SUPPORTED_LANGUAGES[det_lang].get("default_script", "Latin")
 
-        # 4. Media (OCR for Images/Documents)
-        if not extracted and message.message_type in (MessageType.IMAGE, MessageType.DOCUMENT):
-            if media_bytes:
-                extracted = await self._extract_from_image(media_bytes, message.media_mime_type)
+        # 3. Media (multimodal Gemini OCR for Images/Documents, with optional caption)
+        if not extracted and message.message_type in (MessageType.IMAGE, MessageType.DOCUMENT) and media_bytes:
+            extracted = await self._extract_from_image(
+                media_bytes,
+                message.media_mime_type,
+                caption=message.text_content,
+            )
+
+        # 4. Text Message (multimodal/LLM Gemini extraction — no regex extraction)
+        if not extracted and message.text_content:
+            extracted = await self._extract_from_text_with_gemini(message.text_content)
 
         # Apply extracted fields to session (preserving previously collected fields if not in new extraction)
         if extracted.get("business_name"):
@@ -789,78 +770,6 @@ class MerchantOnboardingService:
         session.editing = False
         return self._build_confirmation_card(session, validation_errors)
 
-    def _extract_from_text(self, text: str) -> Dict[str, Any]:
-        result = {}
-
-        # GSTIN pattern
-        gst_match = re.search(r"\b([0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1})\b", text, re.I)
-        if gst_match:
-            result["gstin"] = gst_match.group(1).upper()
-
-        # Udyam pattern
-        udyam_match = re.search(r"\b(UDYAM-[A-Z]{2}-[0-9]{2}-[0-9]{7})\b", text, re.I)
-        if udyam_match:
-            result["udyam_reg_no"] = udyam_match.group(1).upper()
-
-        # PAN pattern
-        pan_match = re.search(r"\b([A-Z]{5}[0-9]{4}[A-Z]{1})\b", text, re.I)
-        if pan_match and not result.get("gstin"):
-            result["pan"] = pan_match.group(1).upper()
-
-        # UPI pattern
-        upi_match = re.search(r"\b([a-zA-Z0-9.\-_]{2,64}@[a-zA-Z]{2,32})\b", text)
-        if upi_match:
-            result["upi_vpa"] = upi_match.group(1).lower()
-
-        # Pincode pattern
-        pin_match = re.search(r"\b([1-9][0-9]{5})\b", text)
-        if pin_match:
-            result["pincode"] = pin_match.group(1)
-
-        # Names extraction
-        biz_match = re.search(
-            r"(?:business(?:\s+name)?|shop(?:\s+name)?|dukaan|dukan|peru|name|store)\s*[:=]\s*([^,\n]+)",
-            text,
-            re.I,
-        )
-        if biz_match:
-            result["business_name"] = biz_match.group(1).strip()
-
-        owner_match = re.search(r"(?:owner|malik|proprietor)\s*[:=]\s*([^,\n]+)", text, re.I)
-        if owner_match:
-            result["owner_name"] = owner_match.group(1).strip()
-
-        addr_match = re.search(r"(?:address|pata|chiru|location)\s*[:=]\s*([^,\n]+)", text, re.I)
-        if addr_match:
-            result["address"] = addr_match.group(1).strip()
-        else:
-            city_match = re.search(r"\b(guntur|dharmavaram|sircilla|surat|coimbatore|madurai|hyderabad|vijayawada|varanasi|jaipur|ludhiana|tiruppur)\b", text, re.I)
-            if city_match:
-                city = city_match.group(1).title()
-                result["address"] = _CITY_ADDRESS_MAP.get(city, f"{city}, India")
-
-        return result
-
-    @staticmethod
-    def _normalize_business_name(value: str, extracted: Dict[str, Any]) -> str:
-        name = re.sub(
-            r"^(?:(?:my|our|the)\s+)?(?:shop(?:\s+name)?|business(?:\s+name)?|store|name)\s+(?:is|:)\s*",
-            "",
-            value.strip(),
-            flags=re.I,
-        )
-        location_match = re.search(
-            r"\s+in\s+(guntur|dharmavaram|sircilla|surat|coimbatore|madurai|hyderabad|"
-            r"vijayawada|varanasi|jaipur|ludhiana|tiruppur)\s*$",
-            name,
-            re.I,
-        )
-        if location_match:
-            city = location_match.group(1).title()
-            extracted.setdefault("address", _CITY_ADDRESS_MAP.get(city, f"{city}, India"))
-            name = name[: location_match.start()]
-        return name.strip()
-
     def _build_confirmation_card(
         self,
         session: OnboardingSession,
@@ -870,58 +779,71 @@ class MerchantOnboardingService:
         lang = session.preferred_language
         biz = session.business_name or "Not provided"
         owner = session.owner_name or "Proprietor"
-        gst = session.gstin or "Unregistered (Non-GST MSME)"
-        udyam = session.udyam_reg_no or "Not provided"
-        addr = session.business_address or "Telangana / India"
+        addr = session.business_address or "India"
         upi = session.upi_vpa or "None (Cash / Ledger)"
 
         if lang == "te":
             header = "🏢 వ్యాపార వివరాల నిర్ధారణ"
+            tax_lines = ""
+            if session.udyam_reg_no:
+                tax_lines += f"📜 *Udyam నెంబర్:* {session.udyam_reg_no}\n"
+            if session.gstin:
+                tax_lines += f"🧾 *GSTIN:* {session.gstin}\n"
             body = (
-                f"దయచేసి మీ MSME వివరాలు సరిచూసుకోండి:\n"
+                f"దయచేసి మీ వ్యాపార వివరాలు సరిచూసుకోండి:\n"
                 f"━━━━━━━━━━━━━━━━━━━\n"
                 f"🏷️ *దుకాణం పేరు:* {biz}\n"
                 f"👤 *యజమాని:* {owner}\n"
                 f"📞 *నమోదిత ఫోన్:* {session.phone}\n"
-                f"📜 *Udyam నెంబర్:* {udyam}\n"
-                f"🧾 *GSTIN:* {gst}\n"
+                f"{tax_lines}"
                 f"📍 *చిరునామా:* {addr}\n"
                 f"💳 *UPI ID:* {upi}\n"
                 f"🌐 *భాష:* తెలుగు\n\n"
+                f"ℹ️ _ఐచ్ఛికం: మీరు తర్వాత ఎప్పుడైనా Udyam సర్టిఫికెట్ లేదా GST నెంబర్‌ను జోడించవచ్చు._\n\n"
                 f"ఈ వివరాలు సరైనవేనా?"
             )
             btn_confirm = "సరే, ప్రారంభించు ✅"[:20]
             btn_edit = "మార్చు ✏️"[:20]
         elif lang == "hi":
             header = "🏢 व्यापार विवरण की पुष्टि"
+            tax_lines = ""
+            if session.udyam_reg_no:
+                tax_lines += f"📜 *Udyam नंबर:* {session.udyam_reg_no}\n"
+            if session.gstin:
+                tax_lines += f"🧾 *GSTIN:* {session.gstin}\n"
             body = (
-                f"कृपया अपने MSME व्यापार का विवरण जांचें:\n"
+                f"कृपया अपने व्यापार का विवरण जांचें:\n"
                 f"━━━━━━━━━━━━━━━━━━━\n"
                 f"🏷️ *दुकान/फर्म का नाम:* {biz}\n"
                 f"👤 *मालिक:* {owner}\n"
                 f"📞 *पंजीकृत नंबर:* {session.phone}\n"
-                f"📜 *Udyam नंबर:* {udyam}\n"
-                f"🧾 *GSTIN:* {gst}\n"
+                f"{tax_lines}"
                 f"📍 *पता:* {addr}\n"
                 f"💳 *UPI ID:* {upi}\n"
                 f"🌐 *भाषा:* हिंदी\n\n"
+                f"ℹ️ _वैकल्पिक: आप चाहें तो बाद में कभी भी Udyam सर्टिफिकेट या GST नंबर जोड़ सकते हैं।_\n\n"
                 f"क्या ये विवरण सही हैं?"
             )
             btn_confirm = "पुष्टि करें ✅"[:20]
             btn_edit = "संशोधित करें ✏️"[:20]
         else:
-            header = "🏢 Confirm MSME Registration"
+            header = "🏢 Confirm Business Registration"
+            tax_lines = ""
+            if session.udyam_reg_no:
+                tax_lines += f"📜 *Udyam No:* {session.udyam_reg_no}\n"
+            if session.gstin:
+                tax_lines += f"🧾 *GSTIN:* {session.gstin}\n"
             body = (
                 f"Please review your business details:\n"
                 f"━━━━━━━━━━━━━━━━━━━\n"
                 f"🏷️ *Business Name:* {biz}\n"
                 f"👤 *Owner:* {owner}\n"
                 f"📞 *Registered Phone:* {session.phone}\n"
-                f"📜 *Udyam No:* {udyam}\n"
-                f"🧾 *GSTIN:* {gst}\n"
+                f"{tax_lines}"
                 f"📍 *Address:* {addr}\n"
                 f"💳 *UPI ID:* {upi}\n"
                 f"🌐 *Language:* English\n\n"
+                f"ℹ️ _Optional: You can add your Udyam certificate or GST number later anytime._\n\n"
                 f"Are these details correct?"
             )
             btn_confirm = "Confirm & Start ✅"[:20]
@@ -1004,6 +926,11 @@ class MerchantOnboardingService:
         # 2. Vernacular Celebration & First-Transaction Tutorial
         lang = session.preferred_language
         if lang == "te":
+            optional_note = (
+                "\n\nℹ️ _ఐచ్ఛికం: మీ దగ్గర Udyam సర్టిఫికెట్ లేదా GST నెంబర్ ఉంటే తర్వాత ఎప్పుడైనా జోడించవచ్చు._"
+                if not (session.udyam_reg_no or session.gstin)
+                else ""
+            )
             text = (
                 f"🎉 *అభినందనలు! మీ Clandexis Invisible ERP ఖాతా యాక్టివేట్ అయింది.*\n\n"
                 f"మీ వ్యాపారం: *{clean_biz}*\n"
@@ -1012,8 +939,14 @@ class MerchantOnboardingService:
                 f"వాయిస్ లేదా టెక్స్ట్ మెసేజ్ పంపండి:\n"
                 f"👉 *'రమేష్ కి 10 గద్వాల్ చీరలు రూ. 15,000 కి అమ్మాను, 5000 క్యాష్ వచ్చింది, 10000 బాకీ'* \n\n"
                 f"మేము ఆటోమేటిక్‌గా బిల్లు తయారు చేసి లెడ్జర్‌లో నమోదు చేస్తాము!"
+                f"{optional_note}"
             )
         elif lang == "hi":
+            optional_note = (
+                "\n\nℹ️ _वैकल्पिक: यदि आपके पास Udyam सर्टिफिकेट या GST नंबर है, तो आप इसे बाद में कभी भी जोड़ सकते हैं।_"
+                if not (session.udyam_reg_no or session.gstin)
+                else ""
+            )
             text = (
                 f"🎉 *बधाई हो! आपका Clandexis Invisible ERP खाता सक्रिय हो गया है।*\n\n"
                 f"फर्म का नाम: *{clean_biz}*\n"
@@ -1022,18 +955,14 @@ class MerchantOnboardingService:
                 f"बोलकर या लिखकर भेजें:\n"
                 f"👉 *'राजू को 10 साड़ियां 15000 में बेचीं, 5000 नकद मिला, 10000 उधार'* \n\n"
                 f"हम तुरंत लेजर में दर्ज करके इनवॉइस तैयार कर देंगे!"
-            )
-        elif lang == "ta":
-            text = (
-                f"🎉 *வாழ்த்துகள்! உங்கள் Clandexis Invisible ERP கணக்கு தொடங்கப்பட்டது.*\n\n"
-                f"வணிகம்: *{clean_biz}*\n"
-                f"இனி உங்கள் விற்பனை, வரவு-செலவு மற்றும் கடன் கணக்குகளை எளிதாக நிர்வகிக்கலாம்.\n\n"
-                f"🚀 *உங்கள் முதல் பதிவை இப்போது செய்யுங்கள்:*\n"
-                f"குரல் குறிப்பு அல்லது செய்தி அனுப்பவும்:\n"
-                f"👉 *'ராமுக்கு 10 சேலைகள் ரூ. 15,000-க்கு விற்றேன், 5000 ரொக்கம் வந்தது, 10000 பாக்கி'* \n\n"
-                f"நாங்கள் உடனே கணக்கில் பதிவு செய்து இன்வாய்ஸ் உருவாக்கி விடுவோம்!"
+                f"{optional_note}"
             )
         else:
+            optional_note = (
+                "\n\nℹ️ _Optional: You can add your Udyam certificate or GST number later anytime if needed._"
+                if not (session.udyam_reg_no or session.gstin)
+                else ""
+            )
             text = (
                 f"🎉 *Congratulations! Your Clandexis Invisible ERP account is now ACTIVE.*\n\n"
                 f"Business: *{clean_biz}*\n"
@@ -1042,6 +971,7 @@ class MerchantOnboardingService:
                 f"Send a text or voice note like:\n"
                 f"👉 *'Sold 10 silk sarees to Raju for Rs 15000, received 5000 cash, 10000 on credit'* \n\n"
                 f"We will atomically post it to your ledger and generate your bill!"
+                f"{optional_note}"
             )
 
         return OutboundMessage(
