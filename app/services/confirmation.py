@@ -44,6 +44,7 @@ class PostingResult:
     credit_outstanding: Decimal
     inventory_balance: dict[str, Decimal]
     posting_status: Literal["COMMITTED"] = "COMMITTED"
+    intent: str | None = None
 
 
 class LedgerService(Protocol):

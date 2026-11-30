@@ -8,7 +8,7 @@ without duplicating any ledger logic.
 from decimal import Decimal
 import logging
 from typing import Any, Dict, List, Optional
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, Field
 
 from app.services.persistence import ledger
@@ -237,6 +237,12 @@ def download_invoice(txn_id: str, identity: SessionIdentity = Depends(dashboard_
         tx = ledger.get_transaction(identity.merchant_id, txn_id)
         if tx.get("intent") != "SALE_INVOICE":
             raise ValueError("Invoice requires sale")
+        if settings.DATABASE_BACKEND == "postgres":
+            from pdf_service import generate_transaction_pdf
+            content, filename = generate_transaction_pdf(identity.merchant_id, txn_id)
+            return Response(content, media_type="application/pdf", headers={
+                "Content-Disposition": f'attachment; filename="{filename}"',
+            })
         artifact = get_invoice_artifact(identity.merchant_id, txn_id)
         if artifact is None:
             raise ValueError("Invoice unavailable")

@@ -198,23 +198,12 @@ def confirmation_holds(merchant_id, candidate_id, *, db=None, now=None):
             return snap.validation_warnings or ["Candidate requires review"]
         try:
             plan = rules._plan_from_snapshot(snap, now.astimezone(rules.IST).date())
-            products, _ = _catalog(conn, merchant_id, plan)
+            products, _ = _catalog(conn, merchant_id, plan, preview=True)
         except (rules._Hold, rules._Reject) as exc:
             return list(exc.reasons)
-        levels = {
-            str(row["product_id"]): row["quantity_on_hand"]
-            for row in conn.execute(
-                "SELECT * FROM inventory_balances WHERE merchant_id=%s", (merchant_id,)
-            ).fetchall()
-        }
-        for line in plan.lines:
-            if plan.kind != "sale":
-                continue
-            product_id = str(products[line.item_name]["id"])
-            if merchant.get("stock_policy") != "WARN_ALLOW":
-                if levels.get(product_id, Decimal(0)) - line.quantity < 0:
-                    return ["Insufficient stock"]
-        return []
+        if plan.kind != "sale":
+            return []
+        return _sale_stock_holds(conn, merchant, _inventory_deltas(plan, products))
 
 
 def list_candidates(merchant_id, *, db=None):
@@ -276,9 +265,10 @@ def review_candidate(
         return _staged(row, str(row["source_message_id"]))
 
 
-def _catalog(conn, merchant_id, plan):
+def _catalog(conn, merchant_id, plan, *, preview=False):
+    lock = "" if preview else " FOR UPDATE"
     rows = conn.execute(
-        "SELECT * FROM products WHERE merchant_id=%s AND is_active ORDER BY id FOR UPDATE",
+        "SELECT * FROM products WHERE merchant_id=%s AND is_active ORDER BY id" + lock,
         (merchant_id,),
     ).fetchall()
     products = {str(r["id"]): {**r, "item_name": r["product_name"]} for r in rows}
@@ -289,11 +279,10 @@ def _catalog(conn, merchant_id, plan):
                 line.item_name, products, ("item_name", "aliases", "sku_code"), "product"
             )
         except rules._Hold as h:
-            # Dynamic SKU auto-creation when explicit line pricing is present or when adding stock
-            if "not auto-creating" in str(h) and ((line.unit_price and line.unit_price > 0) or plan.kind == "stock_added"):
-                import re
-                base_code = re.sub(r"[^A-Za-z0-9]+", "-", line.item_name).strip("-").upper() or "ITEM"
-                sku_code = f"SKU-{base_code[:30]}"
+            if "not auto-creating" in str(h) and plan.kind == "stock_added":
+                if preview:
+                    continue
+                sku_code = f"SKU-{uuid5(NAMESPACE_URL, rules._norm(line.item_name)).hex[:20]}"
                 new_row = conn.execute(
                     """INSERT INTO products
                     (merchant_id, sku_code, product_name, unit, default_unit_price, is_active)
@@ -314,7 +303,7 @@ def _catalog(conn, merchant_id, plan):
     party = None
     if plan.party_name:
         rows = conn.execute(
-            "SELECT * FROM parties WHERE merchant_id=%s ORDER BY id FOR UPDATE",
+            "SELECT * FROM parties WHERE merchant_id=%s ORDER BY id" + lock,
             (merchant_id,),
         ).fetchall()
         parties = {str(r["id"]): r for r in rows}
@@ -325,18 +314,45 @@ def _catalog(conn, merchant_id, plan):
             party = parties[pid]
         except rules._Hold as h:
             if "not auto-creating" in str(h):
-                # Dynamic customer/party auto-creation
-                new_party = conn.execute(
-                    """INSERT INTO parties
-                    (merchant_id, display_name, party_type)
-                    VALUES (%s, %s, 'CUSTOMER')
-                    RETURNING *""",
-                    (merchant_id, plan.party_name),
-                ).fetchone()
-                party = new_party
+                if not preview:
+                    party = conn.execute(
+                        """INSERT INTO parties
+                        (merchant_id, display_name, party_type)
+                        VALUES (%s, %s, 'CUSTOMER')
+                        RETURNING *""",
+                        (merchant_id, plan.party_name),
+                    ).fetchone()
             else:
                 raise
     return resolved, party
+
+
+def _inventory_deltas(plan, products):
+    deltas = {}
+    for line in plan.lines:
+        pid = str(products[line.item_name]["id"])
+        delta = -line.quantity if plan.kind == "sale" else line.quantity
+        deltas[pid] = deltas.get(pid, Decimal(0)) + delta
+    return deltas
+
+
+def _sale_stock_holds(conn, merchant, deltas):
+    levels = {
+        str(row["product_id"]): row["quantity_on_hand"]
+        for row in conn.execute(
+            """SELECT product_id, sum(quantity_delta) AS quantity_on_hand
+            FROM inventory_movements WHERE merchant_id=%s AND product_id=ANY(%s::uuid[])
+            GROUP BY product_id HAVING bool_or(quantity_delta>0)""",
+            (merchant["id"], list(deltas)),
+        ).fetchall()
+    }
+    if any(pid not in levels for pid in deltas):
+        return ["Stock not recorded for this item"]
+    if merchant["stock_policy"] != "WARN_ALLOW" and any(
+        levels[pid] + delta < 0 for pid, delta in deltas.items()
+    ):
+        return ["Insufficient stock"]
+    return []
 
 
 def _commit_result(conn, row, replay=False):
@@ -420,20 +436,11 @@ def _confirm_and_commit(
             products, party = _catalog(conn, merchant_id, plan)
         except (rules._Hold, rules._Reject) as exc:
             raise rules.HeldForReviewError(exc.reasons) from exc
-        levels = {
-            str(r["product_id"]): r["quantity_on_hand"]
-            for r in conn.execute(
-                "SELECT * FROM inventory_balances WHERE merchant_id=%s", (merchant_id,)
-            ).fetchall()
-        }
-        deltas = {}
-        for line in plan.lines:
-            pid = str(products[line.item_name]["id"])
-            delta = -line.quantity if plan.kind == "sale" else line.quantity
-            deltas[pid] = deltas.get(pid, Decimal(0)) + delta
-        if merchant.get("stock_policy") != "WARN_ALLOW":
-            if any(levels.get(pid, Decimal(0)) + delta < 0 for pid, delta in deltas.items()):
-                raise rules.HeldForReviewError(["Insufficient stock"])
+        deltas = _inventory_deltas(plan, products)
+        if plan.kind == "sale":
+            holds = _sale_stock_holds(conn, merchant, deltas)
+            if holds:
+                raise rules.HeldForReviewError(holds)
         balance = Decimal(0)
         if party:
             balance = conn.execute(
@@ -578,6 +585,8 @@ def _confirm_and_commit(
             (merchant_id, candidate_id),
         )
         if plan.kind == "sale":
+            tax_address = merchant.get("tax_address")
+            address = tax_address.get("address") if isinstance(tax_address, dict) else None
             number = conn.execute(
                 "UPDATE merchants SET next_invoice_number=next_invoice_number+1 WHERE id=%s RETURNING invoice_number_prefix,next_invoice_number-1 AS n",
                 (merchant_id,),
@@ -595,7 +604,10 @@ def _confirm_and_commit(
                     ),
                     plan.business_date,
                     snap.currency,
-                    Jsonb({"business_name": merchant["business_name"]}),
+                    Jsonb({
+                        "business_name": merchant["business_name"],
+                        "address": address if isinstance(address, str) else None,
+                    }),
                     Jsonb(
                         {
                             "display_name": (
@@ -780,12 +792,13 @@ def get_transaction(merchant_id, txn_id, *, db=None):
         return _transaction_read(conn, merchant_id, row)
 
 
-def list_transactions(merchant_id, *, limit=25, db=None):
+def list_transactions(merchant_id, *, intent=None, limit=25, db=None):
     with (db or get_db()).transaction(merchant_id) as conn:
         _merchant(conn, merchant_id)
         rows = conn.execute(
-            "SELECT * FROM transactions WHERE merchant_id=%s AND intent<>'OPENING_BALANCE' ORDER BY committed_at DESC LIMIT %s",
-            (merchant_id, limit),
+            """SELECT * FROM transactions WHERE merchant_id=%s AND intent<>'OPENING_BALANCE'
+            AND (%s::text IS NULL OR intent=%s) ORDER BY committed_at DESC LIMIT %s""",
+            (merchant_id, intent, intent, limit),
         ).fetchall()
         return [_transaction_read(conn, merchant_id, r) for r in rows]
 

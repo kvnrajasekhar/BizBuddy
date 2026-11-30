@@ -23,6 +23,8 @@ _COPY = {
         "status": "Sthithi",
         "transaction": "Transaction",
         "inventory": "Migatha stock",
+        "stock_first": "Munduga stock ni add cheyyandi. Item peru, quantity, unit ni message leda voice note lo pampandi. Stock confirm chesaka sale pampandi.",
+        "stock_updated": "Stock update ayyindi.",
         "no_inventory": "Stock maaraledu",
         "cancelled": "Transaction cancel ayyindi. Emi record avvaledu.",
     },
@@ -43,6 +45,8 @@ _COPY = {
         "status": "స్థితి",
         "transaction": "లావాదేవీ",
         "inventory": "మిగిలిన స్టాక్",
+        "stock_first": "ముందుగా స్టాక్ నమోదు చేయండి. వస్తువు పేరు, పరిమాణం, యూనిట్‌ను మెసేజ్ లేదా వాయిస్ నోట్‌లో పంపండి. స్టాక్ నిర్ధారించిన తర్వాత అమ్మకం పంపండి.",
+        "stock_updated": "స్టాక్ నవీకరించబడింది.",
         "no_inventory": "స్టాక్ మారలేదు",
         "cancelled": "లావాదేవీ రద్దయింది. ఏదీ నమోదు కాలేదు.",
     },
@@ -63,6 +67,8 @@ _COPY = {
         "status": "स्थिति",
         "transaction": "लेन-देन",
         "inventory": "बाकी स्टॉक",
+        "stock_first": "पहले अपना स्टॉक जोड़ें। सामान का नाम, मात्रा और इकाई लिखकर या बोलकर भेजें। स्टॉक की पुष्टि के बाद बिक्री भेजें।",
+        "stock_updated": "स्टॉक अपडेट हो गया।",
         "no_inventory": "स्टॉक नहीं बदला",
         "cancelled": "लेन-देन रद्द हुआ। कुछ भी दर्ज नहीं हुआ।",
     },
@@ -83,6 +89,8 @@ _COPY = {
         "status": "Sthiti",
         "transaction": "Transaction",
         "inventory": "Baaki stock",
+        "stock_first": "Pehle apna stock jodein. Item ka naam, matra aur unit message ya voice note mein bhejein. Stock confirm hone ke baad sale bhejein.",
+        "stock_updated": "Stock update ho gaya.",
         "no_inventory": "Stock nahi badla",
         "cancelled": "Len-den cancel hua. Kuch bhi darj nahi hua.",
     },
@@ -103,6 +111,8 @@ _COPY = {
         "status": "நிலை",
         "transaction": "பரிவர்த்தனை",
         "inventory": "மீதமுள்ள இருப்பு",
+        "stock_first": "முதலில் இருப்பைச் சேர்க்கவும். பொருளின் பெயர், அளவு மற்றும் அலகை செய்தியாகவோ குரல் பதிவாகவோ அனுப்பவும். இருப்பை உறுதிசெய்த பிறகு விற்பனையை அனுப்பவும்.",
+        "stock_updated": "இருப்பு புதுப்பிக்கப்பட்டது.",
         "no_inventory": "இருப்பில் மாற்றம் இல்லை",
         "cancelled": "பரிவர்த்தனை ரத்து செய்யப்பட்டது. எதுவும் பதிவு செய்யப்படவில்லை.",
     },
@@ -123,6 +133,8 @@ _COPY = {
         "status": "Status",
         "transaction": "Transaction",
         "inventory": "Inventory balance",
+        "stock_first": "Add your starting inventory first. Send the item name, quantity, and unit by text or voice. Once you confirm the stock, send the sale.",
+        "stock_updated": "Inventory updated.",
         "no_inventory": "No inventory movement",
         "cancelled": "Transaction cancelled. Nothing was posted.",
     },
@@ -136,11 +148,11 @@ def copy_for(language: str, script: str) -> dict[str, str]:
 def hold_message(reasons: list[str], language: str, script: str) -> str:
     translations = {
         "Insufficient stock": {
-            ("te", "Latin"): "Ee sale ki saripoye stock ledu.",
-            ("te", "Telugu"): "ఈ అమ్మకానికి సరిపడా స్టాక్ లేదు.",
-            ("hi", "Latin"): "Is sale ke liye stock kaafi nahi hai.",
-            ("hi", "Devanagari"): "इस बिक्री के लिए पर्याप्त स्टॉक नहीं है।",
-            ("en", "Latin"): "Insufficient stock available for this sale.",
+            ("te", "Latin"): "Ee sale ki saripoye stock ledu. Munduga stock add cheyyandi.",
+            ("te", "Telugu"): "ఈ అమ్మకానికి సరిపడా స్టాక్ లేదు. ముందుగా ఆ వస్తువు స్టాక్‌ను నమోదు చేయండి.",
+            ("hi", "Latin"): "Is sale ke liye stock kaafi nahi hai. Pehle is item ka stock jodein.",
+            ("hi", "Devanagari"): "इस बिक्री के लिए पर्याप्त स्टॉक नहीं है। पहले इस सामान का स्टॉक जोड़ें।",
+            ("en", "Latin"): "Insufficient stock for this sale. Add stock for the item first.",
         },
         "catalog": {
             ("te", "Telugu"): "ఈ వస్తువు కేటలాగ్‌లో కనుగొనబడలేదు.",
@@ -156,7 +168,7 @@ def hold_message(reasons: list[str], language: str, script: str) -> str:
         r_lower = r_str.lower()
         if r_str in translations:
             msgs.append(translations[r_str].get((language, script), r_str))
-        elif "stock" in r_lower:
+        elif "stock" in r_lower or r_lower.startswith("unknown product"):
             msgs.append(translations["Insufficient stock"].get((language, script), r_str))
         elif "catalog" in r_lower or "product" in r_lower:
             msgs.append(translations["catalog"].get((language, script), r_str))
@@ -227,13 +239,8 @@ def candidate_summary(candidate, candidate_id: str, language: str, script: str,
 def posting_summary(result: PostingResult, language: str, script: str) -> str:
     labels = copy_for(language, script)
     balances = ", ".join(f"{sku}: {quantity}" for sku, quantity in result.inventory_balance.items())
-    if (result.amount_paid or 0) == 0 and (result.credit_outstanding or 0) == 0 and result.inventory_balance:
-        return "\n".join([
-            f"✅ *Stock Recorded to Inventory Ledger*",
-            f"{labels['status']}: {result.posting_status}",
-            f"{labels['transaction']}: {result.transaction_id}",
-            f"{labels['inventory']}: {balances}",
-        ])
+    if result.intent == "PRODUCTION_LOG":
+        return f"✅ {labels['stock_updated']}"
     return "\n".join([
         f"✅ *{labels['posted']}*",
         f"{labels['status']}: {result.posting_status}",

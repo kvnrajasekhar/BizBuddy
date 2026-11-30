@@ -1,13 +1,16 @@
 """Committed-sale PDF generation, independent of ledger writes and Meta delivery."""
 from datetime import date
 from decimal import Decimal
+from functools import lru_cache
 from hashlib import sha256
 from io import BytesIO
+from itertools import groupby
 import os
 from pathlib import Path
 import re
 from tempfile import NamedTemporaryFile
 from typing import Literal, Protocol
+from unicodedata import normalize
 from xml.sax.saxutils import escape
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -15,6 +18,8 @@ from reportlab.lib import colors
 from reportlab.lib.enums import TA_RIGHT
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, KeepTogether
 
 from app.services.confirmation import AuthenticatedMerchant
@@ -126,14 +131,87 @@ class LocalArtifactStore:
                 temp.unlink(missing_ok=True)
 
 
+_PDF_FONTS = ("NotoSans", "NotoSansDevanagari", "NotoSansTelugu", "NotoSansTamil")
+
+
+@lru_cache(maxsize=1)
+def _register_pdf_fonts():
+    for name in _PDF_FONTS:
+        pdfmetrics.registerFont(
+            TTFont(name, Path(__file__).with_name("fonts") / f"{name}-Regular.ttf")
+        )
+
+
+def _document_styles():
+    _register_pdf_fonts()
+    styles = getSampleStyleSheet()
+    for name in ("Title", "Heading2", "Heading3"):
+        styles[name].fontName = _PDF_FONTS[0]
+        styles[name].shaping = True
+    styles.add(ParagraphStyle(name="Cell", fontName=_PDF_FONTS[0], fontSize=9,
+                              leading=14, splitLongWords=True, shaping=True))
+    styles.add(ParagraphStyle(name="Right", parent=styles["Cell"], alignment=TA_RIGHT))
+    return styles
+
+
+class _DocumentParagraph(Paragraph):
+    actual_text = None
+
+    def split(self, availWidth, availHeight):
+        parts = super().split(availWidth, availHeight)
+        if self.actual_text is not None and len(parts) > 1:
+            parts[0].actual_text = self.actual_text
+            for continuation in parts[1:]:
+                continuation.actual_text = ""
+        return parts
+
+    def draw(self):
+        if self.actual_text is None:
+            return super().draw()
+        # HarfBuzz output can contain private glyph codes. Preserve the source for PDF search and copy.
+        unicode_hex = self.actual_text.encode("utf-16-be").hex()
+        self.canv.addLiteral(f"/Span << /ActualText <FEFF{unicode_hex}> >> BDC")
+        super().draw()
+        self.canv.addLiteral("EMC")
+
+
+def _paragraph(value, style):
+    text = normalize("NFC", str(value)).replace("\r\n", "\n").replace("\r", "\n")
+    text = re.sub(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]", "", text)
+    font = _PDF_FONTS[0]
+
+    def font_for(char):
+        nonlocal font
+        if char in "\u200c\u200d":
+            return font
+        code = ord(char)
+        if 0x0900 <= code <= 0x097F or 0xA8E0 <= code <= 0xA8FF:
+            font = "NotoSansDevanagari"
+        elif 0x0C00 <= code <= 0x0C7F:
+            font = "NotoSansTelugu"
+        elif 0x0B80 <= code <= 0x0BFF:
+            font = "NotoSansTamil"
+        else:
+            font = "NotoSans"
+        return font
+
+    runs = []
+    has_indic_text = False
+    for name, chars in groupby(text, font_for):
+        content = escape("".join(chars)).replace("\n", "<br/>")
+        has_indic_text |= name != _PDF_FONTS[0]
+        runs.append(content if name == _PDF_FONTS[0] else f'<font name="{name}">{content}</font>')
+    paragraph = _DocumentParagraph("".join(runs), style)
+    if has_indic_text:
+        paragraph.actual_text = text
+    return paragraph
+
+
 def render_invoice(sale: CommittedSale) -> bytes:
     """Render an already verified database read model. Never label it GST compliant."""
-    styles = getSampleStyleSheet()
-    styles.add(ParagraphStyle(name="InvoiceCell", fontName="Helvetica", fontSize=9,
-                              leading=13, splitLongWords=True))
-    styles.add(ParagraphStyle(name="InvoiceNumber", parent=styles["InvoiceCell"], alignment=TA_RIGHT))
-    def p(value, style="InvoiceCell"):
-        return Paragraph(escape(str(value)).replace("\n", "<br/>"), styles[style])
+    styles = _document_styles()
+    def p(value, style="Cell"):
+        return _paragraph(value, styles[style])
     def money(value):
         return f"{sale.currency} {value:,.2f}"
     story = [p("BASIC INVOICE", "Title"),
@@ -146,9 +224,9 @@ def render_invoice(sale: CommittedSale) -> bytes:
     rows = [[p(x) for x in ("Item / description", "Quantity", "Unit price", "Discount", "Amount")]]
     for item in sale.items:
         rows.append([p(item.name), p(f"{item.quantity} {item.unit}"),
-                     p(money(item.unit_price), "InvoiceNumber"),
-                     p(money(item.discount), "InvoiceNumber"),
-                     p(money(item.line_total), "InvoiceNumber")])
+                     p(money(item.unit_price), "Right"),
+                     p(money(item.discount), "Right"),
+                     p(money(item.line_total), "Right")])
     table = Table(rows, colWidths=[185, 60, 84, 75, 95], repeatRows=1, splitInRow=1)
     table.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#e5edf4")),
@@ -161,7 +239,7 @@ def render_invoice(sale: CommittedSale) -> bytes:
     totals = [("Subtotal", sale.subtotal), ("Invoice discount", sale.discount),
               ("Tax (as recorded)", sale.tax), ("Total", sale.total),
               ("Paid", sale.paid), ("Amount due", sale.due)]
-    summary = Table([[p(label), p(money(amount), "InvoiceNumber")] for label, amount in totals],
+    summary = Table([[p(label), p(money(amount), "Right")] for label, amount in totals],
                     colWidths=[350, 149])
     summary.setStyle(TableStyle([("BACKGROUND", (0, 3), (-1, -1), colors.HexColor("#f0f4f8")),
                                 ("TOPPADDING", (0, 0), (-1, -1), 6),
@@ -179,137 +257,12 @@ def render_invoice(sale: CommittedSale) -> bytes:
     return output.getvalue()
 
 
-def render_stock_intake_receipt(
-    merchant_name: str,
-    transaction_id: str,
-    business_date: str,
-    items: list,
-) -> bytes:
-    """Render an official Goods Receipt Note (GRN) / Stock Intake document."""
-    styles = getSampleStyleSheet()
-    styles.add(ParagraphStyle(name="ReceiptCell", fontName="Helvetica", fontSize=9, leading=13, splitLongWords=True))
-    styles.add(ParagraphStyle(name="ReceiptRight", parent=styles["ReceiptCell"], alignment=TA_RIGHT))
-    def p(value, style="ReceiptCell"):
-        return Paragraph(escape(str(value)).replace("\n", "<br/>"), styles[style])
-
-    story = [
-        p("INVENTORY STOCK RECEIPT", "Title"),
-        p("Official Goods Receipt Note (GRN) — Committed to Inventory Ledger"),
-        Spacer(1, 16),
-        p(f"Record ID: {transaction_id}", "Heading2"),
-        p(f"Date: {business_date}"),
-        p(f"Merchant / Mill: {merchant_name}"),
-        Spacer(1, 14),
-    ]
-    rows = [[p(x) for x in ("Item / Material", "Quantity Added", "Unit")]]
-    for it in items:
-        rows.append([
-            p(it.get("item_description") or it.get("name") or "Stock Item"),
-            p(f"{it.get('quantity') or 0}", "ReceiptRight"),
-            p(it.get("unit") or "units"),
-        ])
-    table = Table(rows, colWidths=[280, 110, 109], repeatRows=1, splitInRow=1)
-    table.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#e5edf4")),
-        ("VALIGN", (0, 0), (-1, -1), "TOP"),
-        ("LINEBELOW", (0, 0), (-1, 0), 0.6, colors.HexColor("#8296aa")),
-        ("LINEBELOW", (0, 1), (-1, -1), 0.3, colors.HexColor("#dce3ea")),
-        ("TOPPADDING", (0, 0), (-1, -1), 8),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
-    ]))
-    story.extend([table, Spacer(1, 20)])
-    output = BytesIO()
-    doc = SimpleDocTemplate(output, pagesize=A4, leftMargin=48, rightMargin=48,
-                            topMargin=42, bottomMargin=48, title="Stock Intake Receipt", author="Clandexis", invariant=1)
-    def footer(canvas, document):
-        canvas.setFont("Helvetica", 8)
-        canvas.setFillColor(colors.HexColor("#52667a"))
-        canvas.drawString(48, 26, "Clandexis | Official Stock Ledger Intake Record")
-        canvas.drawRightString(A4[0] - 48, 26, f"Page {document.page}")
-    doc.build(story, onFirstPage=footer, onLaterPages=footer)
-    return output.getvalue()
-
-
 def generate_transaction_pdf(merchant_id: str, txn_id: str) -> tuple[bytes, str]:
-    """Universal PDF document generator for ANY committed transaction (sales or stock intake)."""
-    from app.services.persistence import ledger
-    if hasattr(ledger, "get_db"):
-        with ledger.get_db().transaction(merchant_id) as conn:
-            tx = conn.execute(
-                "SELECT t.*, p.display_name AS buyer_name, m.business_name AS merchant_name "
-                "FROM transactions t "
-                "LEFT JOIN parties p ON p.id = t.party_id "
-                "LEFT JOIN merchants m ON m.id = t.merchant_id "
-                "WHERE t.merchant_id=%s AND t.id=%s",
-                (merchant_id, txn_id),
-            ).fetchone()
-            if not tx:
-                raise ValueError(f"Transaction {txn_id} not found in database")
+    """Render the immutable invoice snapshot of a committed sale."""
+    from app.services.persistence import invoice_repository
 
-            items = conn.execute(
-                "SELECT * FROM transaction_items WHERE transaction_id=%s",
-                (txn_id,),
-            ).fetchall()
-            items_list = [dict(it) for it in items]
-
-            intent = tx.get("intent") or "SALE_INVOICE"
-            m_name = tx.get("merchant_name") or "Clandexis Merchant"
-            b_date = str(tx.get("business_date") or date.today())
-
-            if intent in ("PRODUCTION_LOG", "STOCK_ADDED", "OPENING_BALANCE"):
-                pdf_bytes = render_stock_intake_receipt(
-                    merchant_name=m_name,
-                    transaction_id=str(txn_id),
-                    business_date=b_date,
-                    items=items_list,
-                )
-                return pdf_bytes, f"stock-intake-{str(txn_id)[:8]}.pdf"
-            else:
-                sale_items = []
-                for it in items_list:
-                    qty = Decimal(str(it.get("quantity") or 1))
-                    price = Decimal(str(it.get("unit_price") or 0))
-                    total = Decimal(str(it.get("line_total") or (qty * price)))
-                    sale_items.append(InvoiceItem(
-                        name=it.get("item_description") or "Item",
-                        quantity=qty,
-                        unit=it.get("unit") or "pieces",
-                        unit_price=price,
-                        discount=Decimal("0"),
-                        line_total=total,
-                    ))
-                if not sale_items:
-                    tot_amt = Decimal(str(tx.get("total_amount") or 0))
-                    sale_items.append(InvoiceItem(
-                        name="General Merchandise",
-                        quantity=Decimal("1"),
-                        unit="order",
-                        unit_price=tot_amt,
-                        discount=Decimal("0"),
-                        line_total=tot_amt,
-                    ))
-                subtot = sum((i.line_total for i in sale_items), Decimal(0))
-                sale = CommittedSale(
-                    merchant_id=str(merchant_id),
-                    transaction_id=str(txn_id),
-                    status="COMMITTED",
-                    intent="SALE_INVOICE",
-                    merchant_name=m_name,
-                    buyer_name=tx.get("buyer_name") or "Customer",
-                    invoice_number=str(txn_id)[:8].upper(),
-                    invoice_date=date.fromisoformat(b_date) if isinstance(b_date, str) and len(b_date) == 10 else date.today(),
-                    currency=tx.get("currency") or "INR",
-                    items=tuple(sale_items),
-                    subtotal=subtot,
-                    discount=Decimal(str(tx.get("discount_amount") or 0)),
-                    tax=Decimal(str(tx.get("tax_amount") or 0)),
-                    total=Decimal(str(tx.get("total_amount") or subtot)),
-                    paid=Decimal(str(tx.get("amount_paid") or 0)),
-                    due=Decimal(str(tx.get("credit_amount") or 0)),
-                )
-                pdf_bytes = render_invoice(sale)
-                return pdf_bytes, f"invoice-{str(txn_id)[:8]}.pdf"
-    raise ValueError("Database backend not configured for PDF generation")
+    sale = invoice_repository().get_committed_sale(str(merchant_id), str(txn_id))
+    return render_invoice(sale), f"invoice-{str(txn_id)[:8]}.pdf"
 
 
 class InvoiceService:

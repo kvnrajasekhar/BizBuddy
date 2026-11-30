@@ -42,7 +42,7 @@ export default function Header({
           <div className="min-w-0">
             <div className="flex items-center space-x-1.5 sm:space-x-2">
               <h1 className="font-bold text-sm sm:text-base md:text-lg text-white tracking-tight truncate">
-                Clandexis Invisible ERP
+                Clandexis
               </h1>
               <span className="hidden sm:inline-block px-2 py-0.5 text-[10px] sm:text-xs font-semibold rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
                 Live

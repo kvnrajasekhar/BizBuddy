@@ -1,5 +1,5 @@
 """
-Google GenAI Decisions Engine Service for Clandexis Invisible ERP.
+Google GenAI Decisions Engine Service for Clandexis.
 Uses Google Decisions API (gemini-decision-1) for zero-token calibrated decision-making:
 - Intent disambiguation (e.g., query_pending_status vs. new_sale)
 - Catalog & SKU auto-creation evaluations

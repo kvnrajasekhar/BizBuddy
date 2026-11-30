@@ -97,7 +97,7 @@ def admin_overview():
         "runtime": {
             "environment": settings.ENVIRONMENT,
             "database_backend": settings.DATABASE_BACKEND,
-            "demo_mode": settings.DEMO_MODE,
+            "demo_mode": bool(settings.DASHBOARD_DEMO_MERCHANT_ID and settings.DASHBOARD_DEMO_PASSWORD),
             "has_gemini_key": bool(settings.GEMINI_API_KEY),
             "default_model": app_settings.DEFAULT_MODEL,
             "extractor_model": settings.EXTRACTOR_MODEL,

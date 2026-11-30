@@ -1,5 +1,5 @@
 """
-Parties and MSME Merchant Management Package for Clandexis Invisible ERP.
+Parties and MSME Merchant Management Package for Clandexis.
 """
 
 from .merchant_service import MerchantService

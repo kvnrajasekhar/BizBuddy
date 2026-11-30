@@ -17,4 +17,4 @@ def test_dashboard_api_summary_endpoint():
 def test_dashboard_static_mount():
     res = client.get("/dashboard/")
     assert res.status_code == 200
-    assert "<title>Clandexis Invisible ERP — Judge Live Dashboard</title>" in res.text
+    assert "<title>Clandexis — Judge Live Dashboard</title>" in res.text

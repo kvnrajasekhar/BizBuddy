@@ -68,12 +68,14 @@ class ConversationStore:
                 "candidate_id": state.get("active_candidate_id") or state.get("last_candidate_id"), "completed_at": datetime.now(timezone.utc)})
         finish(self.db.transaction())
 
-    def release(self, token):
+    def release(self, token, event=None):
         @firestore.transactional
         def release(transaction):
             current = self.ref.get(transaction=transaction).to_dict() or {}
             if current.get("lease_token") == token:
                 transaction.update(self.ref, {"lease_token": None, "lease_until": datetime.now(timezone.utc)})
+                if event is not None:
+                    transaction.update(event, {"status": "FAILED"})
         release(self.db.transaction())
 
 
@@ -98,5 +100,5 @@ def process_whatsapp_message(message, *, media_bytes=None):
         store.finish(state, event, token, outbound)
         return result, outbound
     except Exception:
-        store.release(token)
+        store.release(token, event)
         raise

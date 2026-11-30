@@ -59,6 +59,9 @@ class ClaudeLedgerAdapter:
                 rows.append(row)
         return rows
 
+    def has_recorded_inventory(self, merchant_id):
+        return any(item.current_stock > 0 for item in self.api.get_inventory(merchant_id, db=self.db))
+
     def replace_reviewed_candidate(self, merchant_id, candidate_id, expected_revision,
                                    candidate, review_note, now):
         # Claude owns candidate lifecycle and must provide this atomic extension.
@@ -98,7 +101,8 @@ class ClaudeLedgerAdapter:
             balances[row["sku_id"]] = Decimal(str(row["balance_after"]))
         outstanding = getattr(result, "party_balance", None)
         return PostingResult(result.txn_id, result.received_amount,
-                             outstanding if outstanding is not None else result.credit_amount, balances)
+                             outstanding if outstanding is not None else result.credit_amount, balances,
+                             intent=tx.get("intent") or getattr(result, "intent", None))
 
     def cancel_candidate(self, merchant_id, candidate_id, source_event_id, expected_revision, now, *, actor_phone=None):
         try:

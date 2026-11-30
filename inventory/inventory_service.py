@@ -1,5 +1,5 @@
 """
-Inventory Management Service for Clandexis Invisible ERP (FR-01).
+Inventory Management Service for Clandexis (FR-01).
 Handles catalog setup, fuzzy SKU resolution, append-only production logs,
 and stock adjustments with multi-tenant isolation and policy enforcement.
 """

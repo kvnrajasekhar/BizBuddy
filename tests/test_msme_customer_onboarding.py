@@ -1,5 +1,5 @@
 """
-Test Suite for MSME Setup & Profile Configuration and Customer/Party Onboarding (Clandexis Invisible ERP).
+Test Suite for MSME Setup & Profile Configuration and Customer/Party Onboarding (Clandexis).
 Verifies:
 - Conversational MSME setup, UPI configuration, and profile queries.
 - Conversational MSME field updates (UPI, language, credit threshold).

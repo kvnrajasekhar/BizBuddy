@@ -107,7 +107,7 @@ class OutboundMessage(BaseModel):
     image_url: Optional[str] = None
     sender_phone_id: Optional[str] = Field(None, description="Meta phone number ID to send message from")
 
-    model_config = ConfigDict(extra="ignore")
+    model_config = ConfigDict(extra="ignore", ser_json_bytes="base64", val_json_bytes="base64")
 
     @model_validator(mode="before")
     @classmethod

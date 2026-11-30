@@ -1,4 +1,4 @@
-# Clandexis AI Engine & Production API
+# Clandexis & Production API
 
 Clandexis transforms messy merchant inputs (WhatsApp voice notes in Telugu/Hindi/English, PDF invoices, receipt photos, raw text) into **validated, accounting-ready transaction candidates**.
 

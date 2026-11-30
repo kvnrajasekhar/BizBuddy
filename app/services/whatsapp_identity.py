@@ -40,14 +40,7 @@ def resolve_phone(value: str) -> str | None:
 
     now = time.time()
 
-    # 0. Check active in-memory session cache first (sub-millisecond, zero network overhead)
-    cached = _PHONE_CACHE.get(phone)
-    if cached and cached[1] > now:
-        # Extend sliding lease on active user messages
-        _PHONE_CACHE[phone] = (cached[0], now + CACHE_TTL_SECONDS)
-        return cached[0]
-
-    # 1. Backward-compatible demo phone map (used by isolated unit tests and explicit env mapping)
+    # An explicit mapping takes precedence over previously cached database identities.
     demo_map_raw = settings.WHATSAPP_DEMO_PHONE_MAP
     if demo_map_raw and demo_map_raw.strip() not in ("", "{}"):
         try:
@@ -57,14 +50,16 @@ def resolve_phone(value: str) -> str | None:
                 return None
             if any(not isinstance(v, str) or not v or "/" in v for v in mapping.values()):
                 return None
-            merchant_id = mapping.get(phone)
-            if merchant_id:
-                _PHONE_CACHE[phone] = (merchant_id, now + CACHE_TTL_SECONDS)
-            return merchant_id
+            return mapping.get(phone)
         except Exception:
             return None
 
-    # 2. Real PostgreSQL database lookup: strictly approved merchants with matching phone_e164
+    cached = _PHONE_CACHE.get(phone)
+    if cached and cached[1] > now:
+        _PHONE_CACHE[phone] = (cached[0], now + CACHE_TTL_SECONDS)
+        return cached[0]
+
+    # Real PostgreSQL database lookup: strictly approved merchants with matching phone_e164
     if settings.DATABASE_BACKEND == "postgres" and settings.DATABASE_URL:
         try:
             import psycopg

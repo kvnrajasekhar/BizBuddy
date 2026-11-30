@@ -282,7 +282,7 @@ async def test_meta_dispatch_interactive_card(monkeypatch):
         message_type=MessageType.INTERACTIVE_BUTTON,
         interactive_header="⚠️ Confirmation Required",
         interactive_body="Party: Ramesh\nTotal: ₹5000.00\nUdhaar: ₹3000.00",
-        interactive_footer="Clandexis Invisible ERP",
+        interactive_footer="Clandexis",
         buttons=[
             CanonicalButton(id="CONFIRM_123", title="✅ Confirm (हाँ)"),
             CanonicalButton(id="CANCEL_123", title="❌ Cancel (रद्द)"),

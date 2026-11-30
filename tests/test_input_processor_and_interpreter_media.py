@@ -226,7 +226,7 @@ def test_orchestrator_does_not_false_cancel_or_invoice_on_payment_text(monkeypat
     from app.schemas.transaction import TransactionCandidate
     from app.services import confirmation as conf_mod
     from app.services.confirmation import ConfirmationService
-    from confirmation_stub import LedgerStub
+    from tests.confirmation_stub import LedgerStub
     import agent_orchestrator.orchestrator as orch
     from models.canonical import InboundMessage, MessageType
 

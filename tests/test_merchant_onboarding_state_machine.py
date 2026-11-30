@@ -230,7 +230,7 @@ async def test_msme_collection_via_image_with_caption_uses_multimodal_ocr(monkey
     session.preferred_language = "en"
     image_calls = []
 
-    async def mock_extract_image(media_bytes, mime_type=None):
+    async def mock_extract_image(media_bytes, mime_type=None, caption=None):
         image_calls.append((media_bytes, mime_type))
         return {
             "business_name": "Balaji Silk House",
@@ -362,7 +362,8 @@ async def test_confirmation_card_approval_completes_onboarding(monkeypatch):
 
     assert session.step == OnboardingStep.COMPLETED
     assert "అభినందనలు!" in (out_final.text_content or "")
-    assert "మీ మొదటి లావాదేవీని ఇప్పుడే నమోదు చేయండి" in (out_final.text_content or "")
+    assert "ముందుగా మీ వద్ద ఉన్న స్టాక్‌ను నమోదు చేయండి" in (out_final.text_content or "")
+    assert "45 గద్వాల్ చీరలు" in (out_final.text_content or "")
 
 
 @pytest.mark.asyncio
@@ -432,11 +433,13 @@ async def test_image_with_caption_still_runs_ocr(monkeypatch):
 
     ocr_calls = []
 
-    async def mock_image_ocr(media_bytes, mime_type=None):
-        ocr_calls.append((media_bytes, mime_type))
+    async def mock_image_ocr(media_bytes, mime_type=None, caption=None):
+        ocr_calls.append((media_bytes, mime_type, caption))
         return {
             "business_name": "Sri Sai Silk House",
             "owner_name": "Venkatesh",
+            "gstin": "27AAPFU0939F1ZV",
+            "address": "Guntur, Andhra Pradesh",
             "pincode": "522002",
         }
 
@@ -459,6 +462,7 @@ async def test_image_with_caption_still_runs_ocr(monkeypatch):
     out = await service.handle_onboarding_message(msg, media_bytes=b"\xff\xd8\xff\xe0fakejpeg")
 
     assert len(ocr_calls) == 1
+    assert ocr_calls[0][2] == msg.text_content
     assert session.step == OnboardingStep.AWAITING_CONFIRMATION
     assert session.business_name == "Sri Sai Silk House"
     assert session.owner_name == "Venkatesh"
@@ -477,11 +481,12 @@ async def test_document_with_caption_still_runs_ocr(monkeypatch):
 
     ocr_calls = []
 
-    async def mock_doc_ocr(media_bytes, mime_type=None):
-        ocr_calls.append((media_bytes, mime_type))
+    async def mock_doc_ocr(media_bytes, mime_type=None, caption=None):
+        ocr_calls.append((media_bytes, mime_type, caption))
         return {
             "business_name": "Kaveri Handlooms",
             "udyam_reg_no": "UDYAM-AP-01-0001234",
+            "upi_vpa": "kaveri@upi",
         }
 
     monkeypatch.setattr(service, "_extract_from_image", mock_doc_ocr)
@@ -499,6 +504,7 @@ async def test_document_with_caption_still_runs_ocr(monkeypatch):
     out = await service.handle_onboarding_message(msg, media_bytes=b"%PDF-1.4\n...")
 
     assert len(ocr_calls) == 1
+    assert ocr_calls[0][2] == msg.text_content
     assert session.step == OnboardingStep.AWAITING_CONFIRMATION
     assert session.business_name == "Kaveri Handlooms"
     assert session.udyam_reg_no == "UDYAM-AP-01-0001234"
@@ -514,10 +520,15 @@ async def test_image_with_caption_falls_back_to_caption_when_ocr_empty(monkeypat
     session.step = OnboardingStep.AWAITING_MSME_DETAILS
     session.preferred_language = "en"
 
-    async def mock_empty_ocr(media_bytes, mime_type=None):
+    async def mock_empty_ocr(media_bytes, mime_type=None, caption=None):
         return {}
 
     monkeypatch.setattr(service, "_extract_from_image", mock_empty_ocr)
+    async def mock_caption(text):
+        assert "Fallback Textiles" in text
+        return {"business_name": "Fallback Textiles", "address": "Surat"}
+
+    monkeypatch.setattr(service, "_extract_from_text_with_gemini", mock_caption)
 
     msg = InboundMessage(
         message_id="msg_img_caption_fallback",
@@ -548,7 +559,7 @@ async def test_image_with_caption_and_missing_mime_infers_mime_for_ocr(monkeypat
         def generate_content(self, *, model, contents, config):
             captured_calls.append(contents)
             return SimpleNamespace(
-                text='{"business_name": "Ananya Silks", "owner_name": "Lakshmi"}'
+                text='{"business_name": "Ananya Silks", "owner_name": "Lakshmi", "gstin": "27AAPFU0939F1ZV"}'
             )
 
     import app.utils.client as client_mod
@@ -578,6 +589,7 @@ async def test_image_with_caption_and_missing_mime_infers_mime_for_ocr(monkeypat
     parts = [item for item in captured_calls[0] if isinstance(item, types.Part)]
     assert len(parts) == 1
     assert parts[0].inline_data.mime_type == "image/png"
+    assert "GSTIN: 27AAPFU0939F1ZV" in captured_calls[0][-1]
     assert session.business_name == "Ananya Silks"
     assert session.owner_name == "Lakshmi"
     assert session.gstin == "27AAPFU0939F1ZV"
@@ -586,8 +598,12 @@ async def test_image_with_caption_and_missing_mime_infers_mime_for_ocr(monkeypat
 
 
 @pytest.mark.asyncio
-async def test_invalid_gstin_blocks_confirmation_card():
+async def test_invalid_gstin_blocks_confirmation_card(monkeypatch):
     service = MerchantOnboardingService(sessions={})
+    async def mock_details(text):
+        return {"business_name": "Invalid GST Shop", "gstin": "99AAPFU0939F1ZV"}
+
+    monkeypatch.setattr(service, "_extract_from_text_with_gemini", mock_details)
     phone = "+919876500016"
     session = service.get_session(phone)
     session.step = OnboardingStep.AWAITING_MSME_DETAILS

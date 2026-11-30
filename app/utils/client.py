@@ -1,6 +1,12 @@
 import os
 from pathlib import Path
 from google import genai
+from google.genai import types
+
+# The application already tries an alternate model when extraction fails.
+INTERACTIVE_MODEL_HTTP_OPTIONS = types.HttpOptions(
+    timeout=10000, retry_options=types.HttpRetryOptions(attempts=1),
+)
 
 def load_env():
     """Find and load .env file from project root or parent directories."""

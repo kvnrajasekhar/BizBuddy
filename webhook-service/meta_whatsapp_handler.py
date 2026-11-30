@@ -31,6 +31,11 @@ from models.whatsapp_meta import (
 )
 
 logger = logging.getLogger("meta-whatsapp-handler")
+_LEGACY_BRAND = re.compile(r"\bClandexis (?:Invisible\s+)?ERP\b", re.IGNORECASE)
+
+
+def _customer_brand(text: Optional[str]) -> Optional[str]:
+    return _LEGACY_BRAND.sub("Clandexis", text) if text else text
 
 def resolve_sender(sender_phone: str) -> Optional[str]:
     from app.services.whatsapp_identity import resolve_phone
@@ -371,6 +376,12 @@ class MetaWhatsAppService:
         """
         target_pid = phone_number_id or getattr(message, "sender_phone_id", None) or self.phone_number_id
         to_phone = message.recipient_phone.replace("+", "")
+        message = message.model_copy(update={
+            "text_content": _customer_brand(message.text_content),
+            "interactive_body": _customer_brand(message.interactive_body),
+            "interactive_header": _customer_brand(message.interactive_header),
+            "interactive_footer": _customer_brand(message.interactive_footer),
+        })
         
         # 1. Interactive List Card takes top precedence when list_sections is present (e.g. 10 Indian Languages picker)
         if (message.message_type == MessageType.INTERACTIVE_LIST or message.list_sections) and message.list_sections:
@@ -451,7 +462,7 @@ class MetaWhatsAppService:
         body_text: str,
         buttons: List[CanonicalButton],
         header_text: Optional[str] = None,
-        footer_text: Optional[str] = "Clandexis Invisible ERP",
+        footer_text: Optional[str] = "Clandexis",
         phone_number_id: Optional[str] = None,
     ) -> Optional[MetaSendResponse]:
         """
@@ -488,7 +499,7 @@ class MetaWhatsAppService:
         button_text: str,
         sections: List[CanonicalListSection],
         header_text: Optional[str] = None,
-        footer_text: Optional[str] = "Clandexis Invisible ERP",
+        footer_text: Optional[str] = "Clandexis",
         phone_number_id: Optional[str] = None,
     ) -> Optional[MetaSendResponse]:
         """

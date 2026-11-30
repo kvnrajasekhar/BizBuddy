@@ -1,4 +1,4 @@
-# Clandexis Invisible ERP — Service Architecture, Engineering Invariants & Execution Protocol
+# Clandexis — Service Architecture, Engineering Invariants & Execution Protocol
 
 > **Document Status**: Authoritative Engineering Charter & Service Standard Operating Protocol (SOP)  
 > **Target Audience**: Core Engineering Team, Service Developers, Technical Reviewers, and Hackathon Jury  
@@ -9,7 +9,7 @@
 
 ## Executive Summary & Purpose
 
-In software engineering, high-stakes financial platforms cannot operate on loose agreements or informal conventions. This document defines the **Architectural Invariants, Service Engineering Standards, and System Protocols** governing the development, deployment, and operation of **Clandexis Invisible ERP**.
+In software engineering, high-stakes financial platforms cannot operate on loose agreements or informal conventions. This document defines the **Architectural Invariants, Service Engineering Standards, and System Protocols** governing the development, deployment, and operation of **Clandexis**.
 
 Think of this document as the **"Constitutional Rules of Development"** for Clandexis: every microservice, AI model integration, database query, and agent workflow must strictly adhere to these protocols. Any pull request or architecture change that violates these non-negotiable invariants will fail continuous integration and will be rejected.
 
@@ -393,4 +393,4 @@ Lending institutions and NBFCs verify merchant statements at `/verify`:
 | **Attestation & Security**| Google Cloud KMS (RSA-2048 Asymmetric) | Public SHA-256 independent verification portal |
 
 ---
-*This protocol is an authoritative specification for Clandexis Invisible ERP. All future service enhancements must conform to the invariants and execution standards established herein.*
+*This protocol is an authoritative specification for Clandexis. All future service enhancements must conform to the invariants and execution standards established herein.*

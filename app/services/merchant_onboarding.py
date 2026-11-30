@@ -1,5 +1,5 @@
 """
-Merchant Onboarding Workflow & State Machine for Clandexis Invisible ERP.
+Merchant Onboarding Workflow & State Machine for Clandexis.
 Provides an intuitive, vernacular-first, multi-modal onboarding experience via WhatsApp:
 1. Dynamic language suggestion & 1-tap language selection (Telugu, Hindi, Gujarati, English, etc.)
 2. Frictionless phone identity binding & 4-digit security PIN setup
@@ -16,6 +16,7 @@ from enum import Enum
 from typing import Any, Dict, List, Optional
 from uuid import uuid4
 
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from app.services.conversation_language import (
@@ -209,7 +210,7 @@ class MerchantOnboardingService:
             session = self.get_session(phone)
             return await self._handle_onboarding_message(message, session, media_bytes=media_bytes)
 
-        claim = self.store.claim(message)
+        claim = await run_in_threadpool(self.store.claim, message)
         if claim.duplicate:
             session = OnboardingSession.from_dict(claim.state, phone)
             return self._build_duplicate_message(session)
@@ -228,7 +229,8 @@ class MerchantOnboardingService:
                 and button_match
                 and button_match.group(1) == "CONFIRM"
             )
-            self.store.finish(
+            await run_in_threadpool(
+                self.store.finish,
                 message,
                 claim.token,
                 session.to_dict(),
@@ -241,7 +243,7 @@ class MerchantOnboardingService:
                 self.sessions[phone] = session
             return outbound
         except Exception:
-            self.store.release(message, claim.token)
+            await run_in_threadpool(self.store.release, message, claim.token)
             raise
 
     async def _handle_onboarding_message(
@@ -389,7 +391,7 @@ class MerchantOnboardingService:
             message_type=MessageType.INTERACTIVE_LIST,
             interactive_header=list_opts["header"],
             interactive_body=list_opts["body"],
-            interactive_footer="Clandexis Invisible ERP",
+            interactive_footer="Clandexis",
             list_button_text=list_opts["button_text"],
             list_sections=sections,
             buttons=buttons,
@@ -515,20 +517,26 @@ class MerchantOnboardingService:
 
     async def _generate_extraction(self, contents: List[Any], label: str) -> Dict[str, Any]:
         """Run Gemini structured extraction with fallback model and safe error handling."""
-        from app.utils.client import get_genai_client
+        from app.utils.client import INTERACTIVE_MODEL_HTTP_OPTIONS, get_genai_client
         from google.genai import types
 
-        primary_model = settings.EXTRACTOR_MODEL or "gemini-3.8-flash"
-        fallback_model = settings.ROUTER_MODEL or "gemini-3.5-flash-lite"
+        primary_model = settings.ROUTER_MODEL or "gemini-3.5-flash-lite"
+        fallback_model = settings.EXTRACTOR_MODEL or "gemini-3.8-flash"
         models = [primary_model] if primary_model == fallback_model else [primary_model, fallback_model]
 
-        client = get_genai_client()
+        try:
+            client = get_genai_client()
+        except Exception as exc:
+            logger.warning("Gemini %s extraction unavailable (%s)", label, type(exc).__name__)
+            return {}
         for model_name in models:
             try:
-                res = client.models.generate_content(
+                res = await run_in_threadpool(
+                    client.models.generate_content,
                     model=model_name,
                     contents=contents,
                     config=types.GenerateContentConfig(
+                        http_options=INTERACTIVE_MODEL_HTTP_OPTIONS,
                         response_mime_type="application/json",
                         response_schema=MSMEExtraction,
                         temperature=0.1,
@@ -596,6 +604,7 @@ class MerchantOnboardingService:
             "- address: City, town, state, or full address\n"
             "- pincode: 6-digit postal code\n"
             "- upi_vpa: UPI VPA / QR payment ID\n"
+            "Use the attached caption to fill fields explicitly stated there. "
             "Set unstated fields to null. Return JSON only."
         )
         contents: List[Any] = [
@@ -680,7 +689,7 @@ class MerchantOnboardingService:
 
         # 3. Media (multimodal Gemini OCR for Images/Documents)
         if not used_flow_json and message.message_type in (MessageType.IMAGE, MessageType.DOCUMENT) and media_bytes:
-            extracted = await self._extract_from_image(media_bytes, message.media_mime_type)
+            extracted = await self._extract_from_image(media_bytes, message.media_mime_type, message.text_content)
 
         # 4. Text Message (multimodal/LLM Gemini extraction — no regex extraction)
         if not used_flow_json and not extracted and message.text_content:
@@ -853,7 +862,7 @@ class MerchantOnboardingService:
             message_type=MessageType.INTERACTIVE_BUTTON,
             interactive_header=header,
             interactive_body=body,
-            interactive_footer="Clandexis Invisible ERP",
+            interactive_footer="Clandexis",
             buttons=buttons,
         )
 
@@ -915,7 +924,7 @@ class MerchantOnboardingService:
 
         session.step = OnboardingStep.COMPLETED
 
-        # 2. Vernacular Celebration & First-Transaction Tutorial
+        # Explain how to record starting stock before the first sale.
         lang = session.preferred_language
         if lang == "te":
             optional_note = (
@@ -924,13 +933,13 @@ class MerchantOnboardingService:
                 else ""
             )
             text = (
-                f"🎉 *అభినందనలు! మీ Clandexis Invisible ERP ఖాతా యాక్టివేట్ అయింది.*\n\n"
+                f"🎉 *అభినందనలు! మీ Clandexis ఖాతా యాక్టివేట్ అయింది.*\n\n"
                 f"మీ వ్యాపారం: *{clean_biz}*\n"
                 f"మీరు ఇప్పుడు సులభంగా మీ అమ్మకాలు, నగదు మరియు ఉధార్ లెడ్జర్‌ను నిర్వహించవచ్చు.\n\n"
-                f"🚀 *మీ మొదటి లావాదేవీని ఇప్పుడే నమోదు చేయండి:*\n"
-                f"వాయిస్ లేదా టెక్స్ట్ మెసేజ్ పంపండి:\n"
-                f"👉 *'రమేష్ కి 10 గద్వాల్ చీరలు రూ. 15,000 కి అమ్మాను, 5000 క్యాష్ వచ్చింది, 10000 బాకీ'* \n\n"
-                f"మేము ఆటోమేటిక్‌గా బిల్లు తయారు చేసి లెడ్జర్‌లో నమోదు చేస్తాము!"
+                f"📦 *ముందుగా మీ వద్ద ఉన్న స్టాక్‌ను నమోదు చేయండి.*\n"
+                f"వస్తువు పేరు, పరిమాణం, యూనిట్‌ను టెక్స్ట్ లేదా వాయిస్ నోట్‌లో పంపండి.\n"
+                f"ఉదాహరణ: *నా స్టాక్‌లో 45 గద్వాల్ చీరలు ఉన్నాయి.*\n\n"
+                f"స్టాక్ నిర్ధారించిన తర్వాత అమ్మకాలను పంపండి."
                 f"{optional_note}"
             )
         elif lang == "hi":
@@ -940,13 +949,13 @@ class MerchantOnboardingService:
                 else ""
             )
             text = (
-                f"🎉 *बधाई हो! आपका Clandexis Invisible ERP खाता सक्रिय हो गया है।*\n\n"
+                f"🎉 *बधाई हो! आपका Clandexis खाता सक्रिय हो गया है।*\n\n"
                 f"फर्म का नाम: *{clean_biz}*\n"
                 f"अब आप बिना किसी परेशानी के अपनी बिक्री, नकद और उधारी का हिसाब रख सकते हैं।\n\n"
-                f"🚀 *अपनी पहली एंट्री अभी करें:*\n"
-                f"बोलकर या लिखकर भेजें:\n"
-                f"👉 *'राजू को 10 साड़ियां 15000 में बेचीं, 5000 नकद मिला, 10000 उधार'* \n\n"
-                f"हम तुरंत लेजर में दर्ज करके इनवॉइस तैयार कर देंगे!"
+                f"📦 *पहले अपना शुरुआती स्टॉक दर्ज करें।*\n"
+                f"सामान का नाम, मात्रा और इकाई लिखकर या बोलकर भेजें।\n"
+                f"उदाहरण: *मेरे स्टॉक में 45 गदवाल साड़ियाँ हैं।*\n\n"
+                f"स्टॉक की पुष्टि के बाद बिक्री भेजें।"
                 f"{optional_note}"
             )
         else:
@@ -956,13 +965,13 @@ class MerchantOnboardingService:
                 else ""
             )
             text = (
-                f"🎉 *Congratulations! Your Clandexis Invisible ERP account is now ACTIVE.*\n\n"
+                f"🎉 *Congratulations! Your Clandexis account is now ACTIVE.*\n\n"
                 f"Business: *{clean_biz}*\n"
                 f"You can now manage your stock, receivables, and customer khata seamlessly.\n\n"
-                f"🚀 *Try your first entry right now:*\n"
-                f"Send a text or voice note like:\n"
-                f"👉 *'Sold 10 silk sarees to Raju for Rs 15000, received 5000 cash, 10000 on credit'* \n\n"
-                f"We will atomically post it to your ledger and generate your bill!"
+                f"📦 *Add your starting inventory first.*\n"
+                f"Send the item name, quantity, and unit by text or voice.\n"
+                f"Example: *I have 45 Gadwal sarees in stock.*\n\n"
+                f"Once you confirm your stock, you can send your first sale."
                 f"{optional_note}"
             )
 

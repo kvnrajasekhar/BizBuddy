@@ -1,9 +1,11 @@
 from datetime import date
+from io import BytesIO
 import pytest
 from pydantic import ValidationError
 from pypdf import PdfReader
 from app.services.confirmation import AuthenticatedMerchant
 from pdf_service import CommittedSale, InvoiceService, LocalArtifactStore
+from models.canonical import MessageType, OutboundMessage
 from pdf_service.generate_invoice import render_invoice
 
 
@@ -63,6 +65,26 @@ def test_pdf_retry_is_identical_and_associated_once(tmp_path):
     assert first == second
     assert len(list(tmp_path.rglob("*.pdf"))) == 1
     assert render_invoice(repo.sale) == render_invoice(repo.sale)
+
+
+def test_pdf_native_script_and_binary_whatsapp_replay():
+    sale = committed_sale(count=1, merchant_name="శ్రీ లక్ష్మి Textiles",
+                          buyer_name="वस्त्र ग्राहक", buyer_address="A & B <Market>",
+                          merchant_address="சென்னை")
+    content = render_invoice(sale)
+    page = PdfReader(BytesIO(content)).pages[0]
+    text = page.extract_text()
+    for value in ("Textiles", "A & B <Market>", "Clandexis", "INR 95.00"):
+        assert value in text
+    assert all(char not in text for char in ("\ufffd", "\u25a0"))
+    assert any("NotoSansTelugu" in str(font.get_object()["/BaseFont"])
+               for font in page["/Resources"]["/Font"].values())
+    actual_text = {str(args[1]["/ActualText"]) for args, op in page.get_contents().operations
+                   if op == b"BDC" and "/ActualText" in args[1]}
+    assert {sale.merchant_name, sale.buyer_name, sale.merchant_address} <= actual_text
+    message = OutboundMessage(recipient_phone="+919876543210", message_type=MessageType.DOCUMENT,
+                              document_bytes=content, document_filename="test.pdf")
+    assert OutboundMessage.model_validate(message.model_dump(mode="json")).document_bytes == content
 
 
 @pytest.mark.parametrize("changes", [dict(status="AWAITING_CONFIRMATION"), dict(intent="PURCHASE_ENTRY"),

@@ -1,5 +1,5 @@
 """
-Inventory and Analytics Subsystem for Clandexis Invisible ERP (FR-01).
+Inventory and Analytics Subsystem for Clandexis (FR-01).
 """
 
 from .inventory_service import InventoryService

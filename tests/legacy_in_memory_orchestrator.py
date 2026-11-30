@@ -4,7 +4,7 @@ LEGACY TEST-ONLY in-memory orchestrator.
 This module is retained only for historical unit tests. Production code must not
 import it. It is not merchant-durable, PostgreSQL-backed, or safe for webhook use.
 
-Agent Orchestrator Service for Clandexis Invisible ERP.
+Agent Orchestrator Service for Clandexis.
 Handles InboundMessage processing, conversational vernacular NLP / AI extraction,
 deterministic invariant validation (validate_split_math), human-in-the-loop safety gating,
 atomic ledger mutations (inventory stock & udhaar balances), and outbound message construction.
@@ -343,7 +343,7 @@ class AgentOrchestrator:
         # 1. Help / Info Query & Greetings
         if t in ("help", "madad", "menu", "hi", "hello", "namaste", "shuru", "start"):
             help_text = (
-                "🙏 *नमस्ते! Welcome to Clandexis (Invisible ERP)*\n"
+                "🙏 *नमस्ते! Welcome to Clandexis*\n"
                 "Aap seedhe vernacular WhatsApp voice ya text me likhein:\n\n"
                 "📌 *MSME Setup & Profile:*\n"
                 "• _\"Setup business Sri Balaji Textiles, owner Rajesh, UPI balaji@upi\"_\n"
@@ -709,7 +709,7 @@ class AgentOrchestrator:
                 message_type=MessageType.INTERACTIVE_BUTTON,
                 interactive_header="⚠️ Safety Gate Verification",
                 interactive_body=gate_body,
-                interactive_footer="Clandexis Invisible ERP",
+                interactive_footer="Clandexis",
                 buttons=buttons,
             )
 

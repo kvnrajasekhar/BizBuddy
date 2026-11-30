@@ -1,5 +1,5 @@
 """
-MSME Merchant Service for Clandexis Invisible ERP.
+MSME Merchant Service for Clandexis.
 Handles merchant profile setup, business details configuration (GSTIN, Udyam, UPI VPA),
 language preferences, credit threshold settings, and profile analytics queries via WhatsApp.
 """

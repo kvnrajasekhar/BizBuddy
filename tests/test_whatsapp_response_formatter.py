@@ -104,7 +104,7 @@ def test_meta_adapter_builds_native_candidate_specific_buttons():
     captured = []
     service = MetaWhatsAppService.__new__(MetaWhatsAppService)
 
-    async def capture(self, payload):
+    async def capture(self, payload, phone_number_id=None):
         captured.append(payload)
         return None
 
@@ -123,5 +123,6 @@ def test_meta_adapter_builds_native_candidate_specific_buttons():
     payload = captured[0].model_dump(mode="json", exclude_none=True)
     replies = payload["interactive"]["action"]["buttons"]
     assert payload["type"] == "interactive"
+    assert payload["interactive"]["footer"]["text"] == "Clandexis"
     assert replies[0]["reply"]["id"] == "clx:v1:confirm:candidate-1"
     assert replies[1]["reply"]["id"] == "clx:v1:cancel:candidate-1"

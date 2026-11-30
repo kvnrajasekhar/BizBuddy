@@ -1,5 +1,5 @@
 # ==============================================================================
-# Multi-stage Dockerfile for Clandexis Invisible ERP (FastAPI + React Dashboard)
+# Multi-stage Dockerfile for Clandexis (FastAPI + React Dashboard)
 # Target Deployment: Google Cloud Run (asia-south1)
 # ==============================================================================
 

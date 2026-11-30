@@ -131,9 +131,15 @@ class PostgresConversationStore:
                 ),
             )
 
-    def release(self, token):
+    def release(self, token, event=None):
         with self.db.transaction(self.merchant_id) as conn:
-            conn.execute(
+            released = conn.execute(
                 "UPDATE conversations SET lease_token=NULL,lease_until=now() WHERE merchant_id=%s AND lease_token=%s",
                 (self.merchant_id, token),
             )
+            if released.rowcount and event is not None:
+                conn.execute(
+                    """UPDATE workflow_messages SET processing_status='FAILED', processed_at=now()
+                    WHERE merchant_id=%s AND id=%s AND processing_status='PROCESSING'""",
+                    (self.merchant_id, event),
+                )

@@ -1,5 +1,5 @@
 """
-Centralized Configuration & Secrets Management for Clandexis Invisible ERP.
+Centralized Configuration & Secrets Management for Clandexis.
 Loads and validates all environment variables from .env file.
 """
 

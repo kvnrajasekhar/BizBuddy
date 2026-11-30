@@ -1,5 +1,5 @@
 """
-Unit tests for Clandexis Invisible ERP centralized configuration and .env loading.
+Unit tests for Clandexis centralized configuration and .env loading.
 """
 
 import os

@@ -1,5 +1,5 @@
 """
-MSME Textile Seed Data Script for Clandexis Invisible ERP (Buildathon 2026).
+MSME Textile Seed Data Script for Clandexis (Buildathon 2026).
 Resets and populates initial demo data for Sri Balaji Textiles:
 - Merchant: Sri Balaji Textiles (+919876543210)
 - Counterparties: Ramesh Textiles, Suresh Traders
@@ -74,7 +74,7 @@ def seed_demo_data(dry_run: bool = False, *, merchant_id="+919876543210", shirt_
     ]
 
     print("=" * 60)
-    print("🌱 Clandexis (Invisible ERP) — Seeding MSME Demo Data")
+    print("🌱 Clandexis — Seeding MSME Demo Data")
     print("=" * 60)
     print(f"Merchant: {merchant.business_name} ({merchant.merchant_id})")
     print(f"Parties ({len(parties)}): {[p.display_name for p in parties]}")

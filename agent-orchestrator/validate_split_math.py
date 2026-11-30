@@ -1,5 +1,5 @@
 """
-Deterministic Mathematical & Financial Invariant Validator for Clandexis Invisible ERP.
+Deterministic Mathematical & Financial Invariant Validator for Clandexis.
 Enforces strict accounting checks before any ledger mutations (FR-04.3 Specification).
 """
 

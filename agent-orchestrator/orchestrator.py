@@ -28,38 +28,11 @@ pipeline = None  # Lazy: callbacks and read-only queries never initialize Gemini
 query_service = QueryService()
 
 
-def get_latest_committed_transaction(merchant_id: str) -> dict | None:
-    """Fetch the most recently committed transaction for the merchant from database."""
+def get_latest_committed_transaction(merchant_id: str, *, intent: str | None = None) -> dict | None:
     from app.services.persistence import ledger
-    if hasattr(ledger, "get_db"):
-        try:
-            with ledger.get_db().transaction(merchant_id) as conn:
-                row = conn.execute(
-                    "SELECT id, created_at, subtotal, tax_amount, amount_paid, credit_amount "
-                    "FROM transactions WHERE merchant_id=%s ORDER BY created_at DESC LIMIT 1",
-                    (merchant_id,),
-                ).fetchone()
-                if row:
-                    return dict(row)
-        except Exception:
-            pass
-    elif hasattr(ledger, "db") and ledger.db is not None:
-        try:
-            docs = (
-                ledger.db.collection("merchants")
-                .document(merchant_id)
-                .collection("transactions")
-                .order_by("created_at", direction="DESCENDING")
-                .limit(1)
-                .get()
-            )
-            if docs:
-                d = docs[0].to_dict()
-                d["id"] = docs[0].id
-                return d
-        except Exception:
-            pass
-    return None
+
+    rows = ledger.list_transactions(merchant_id, intent=intent, limit=1)
+    return rows[0] if rows else None
 
 
 def deliver_invoice_outbound(
@@ -78,35 +51,10 @@ def deliver_invoice_outbound(
             document_filename=filename,
             text_content=f"📄 Official transaction record for #{txn_id[:8]}",
         )
-    except Exception as e:
-        # Fallback to posting document if available
-        try:
-            from app.services.posting_flow import generate_posting_document
-            res = PostingResult(
-                candidate_id="",
-                transaction_id=txn_id,
-                posting_status="COMMITTED",
-                inventory_balance={},
-                amount_paid=Decimal(0),
-                credit_outstanding=Decimal(0),
-                merchant_id=merchant.merchant_id,
-            )
-            doc_outcome = generate_posting_document(merchant, res)
-            doc_url = doc_outcome.get("document_url")
-            filename = doc_outcome.get("filename", f"invoice-{txn_id[:8]}.pdf")
-            if doc_url:
-                return OutboundMessage(
-                    recipient_phone=recipient_phone,
-                    message_type=MessageType.DOCUMENT,
-                    document_url=doc_url,
-                    document_filename=filename,
-                    text_content=f"📄 Invoice #{txn_id[:8]}",
-                )
-        except Exception:
-            pass
+    except Exception:
         return OutboundMessage(
             recipient_phone=recipient_phone,
-            text_content=f"📄 Transaction #{txn_id[:8]} is recorded in your ledger.",
+            text_content=f"📄 The PDF for transaction #{txn_id[:8]} is unavailable right now.",
         )
 
 
@@ -114,24 +62,18 @@ def posting_outbound(phone: str, result: PostingResult, language: str = "en",
                      script: str = "Latin") -> OutboundMessage:
     labels = copy_for(language, script)
     body = posting_summary(result, language, script)
-    is_stock_only = (result.amount_paid == 0 and result.credit_outstanding == 0 and bool(result.inventory_balance))
-    doc_button_title = "📄 Stock Receipt" if is_stock_only else "📄 PDF Invoice"
+    if result.intent == "PRODUCTION_LOG":
+        return OutboundMessage(recipient_phone=phone, text_content=body)
+    buttons = [CanonicalButton(id=f"view_ledger_{result.transaction_id}", title="📊 Party Ledger")]
+    if result.intent in ("SALE_INVOICE", None):
+        buttons.insert(0, CanonicalButton(id=f"view_pdf_{result.transaction_id}", title="📄 PDF Invoice"))
     return OutboundMessage(
         recipient_phone=phone,
         message_type=MessageType.INTERACTIVE_BUTTON,
         interactive_header=f"✅ {labels.get('posted', 'Transaction recorded')}",
         interactive_body=body,
-        interactive_footer="Clandexis Invisible ERP",
-        buttons=[
-            CanonicalButton(
-                id=f"view_pdf_{result.transaction_id}",
-                title=doc_button_title,
-            ),
-            CanonicalButton(
-                id=f"view_ledger_{result.transaction_id}",
-                title="📊 Party Ledger",
-            ),
-        ],
+        interactive_footer="Clandexis",
+        buttons=buttons,
         text_content=body,
     )
 
@@ -273,6 +215,11 @@ def orchestrate_inbound_message(
 
     try:
         raw_msg = (message.text_content or "").strip().lower()
+        if message.message_type == MessageType.TEXT and raw_msg in ("yes", "no"):
+            return None, OutboundMessage(
+                recipient_phone=message.sender_phone,
+                text_content="Use the Confirm or Cancel button on the transaction you want to update.",
+            )
 
         # Handle invoice request via text (e.g. "give me invoice", "invoice", "send bill", "బిల్లు", "రసీదు", "रसीद")
         is_invoice_request = bool(
@@ -291,29 +238,25 @@ def orchestrate_inbound_message(
             )
         )
         if is_invoice_request:
-            target_txn_id = conversation.get("last_transaction_id")
-            if not target_txn_id:
-                latest_tx = get_latest_committed_transaction(merchant.merchant_id)
-                if latest_tx:
-                    target_txn_id = str(latest_tx["id"])
-            if target_txn_id:
-                return None, deliver_invoice_outbound(merchant, message.sender_phone, target_txn_id)
+            latest_sale = get_latest_committed_transaction(merchant.merchant_id, intent="SALE_INVOICE")
+            if latest_sale:
+                return None, deliver_invoice_outbound(merchant, message.sender_phone, latest_sale["txn_id"])
             else:
                 return None, OutboundMessage(
                     recipient_phone=message.sender_phone,
-                    text_content="📄 No transactions have been recorded yet. Once you confirm a sale, your invoice will be generated and downloadable here.",
+                    text_content="📄 No sale invoice is available yet. Confirm a sale to generate one.",
                 )
-
-        from app.services.decision_service import DecisionService
-        decision_info = DecisionService().classify_merchant_intent(
-            message.text_content, has_active_candidate=bool(conversation.get("active_candidate_id"))
-        )
-        intent = decision_info.get("intent")
 
         # 1. Interactive Button reply handling
         reply = service.parse_reply(merchant, message)
         if reply:
             candidate_id, action = reply
+            active_id = conversation.get("active_candidate_id")
+            if active_id and active_id != candidate_id:
+                active = service.ledger.get_candidate(merchant.merchant_id, active_id)
+                if (active.status == "AWAITING_CONFIRMATION" and active.expires_at > service.clock()
+                        and (active.candidate.needs_clarification or active.candidate.requires_review)):
+                    raise ConfirmationError("Finish or cancel your current draft before confirming a different transaction.")
             result = service.handle_confirmation(
                 merchant, candidate_id, action, message.message_id
             )
@@ -342,6 +285,12 @@ def orchestrate_inbound_message(
                 recipient_phone=message.sender_phone,
                 text_content=labels["cancelled"],
             )
+
+        from app.services.decision_service import DecisionService
+        decision_info = DecisionService().classify_merchant_intent(
+            message.text_content, has_active_candidate=bool(conversation.get("active_candidate_id"))
+        )
+        intent = decision_info.get("intent")
 
         # 2. Text Cancellation handling (e.g. "Cancel the previous transaction", "cancel all", "రద్దు")
         is_explicit_cancel_cmd = bool(
@@ -410,8 +359,13 @@ def orchestrate_inbound_message(
             if not active_list:
                 latest_tx = get_latest_committed_transaction(merchant.merchant_id)
                 if latest_tx:
-                    txn_id = str(latest_tx["id"])
-                    tot = (latest_tx.get("subtotal") or 0) + (latest_tx.get("tax_amount") or 0)
+                    if latest_tx["intent"] == "PRODUCTION_LOG":
+                        return None, OutboundMessage(
+                            recipient_phone=message.sender_phone,
+                            text_content=f"✅ {copy_for(language, script)['stock_updated']}",
+                        )
+                    txn_id = latest_tx["txn_id"]
+                    tot = Decimal(latest_tx["total_minor"]) / 100
                     tot_str = f" (₹{tot:,.2f})" if tot > 0 else ""
                     return None, OutboundMessage(
                         recipient_phone=message.sender_phone,
@@ -421,7 +375,7 @@ def orchestrate_inbound_message(
                             f"Your recent transaction #{txn_id[:8]}{tot_str} is already confirmed and recorded in your ledger.\n\n"
                             f"There are no other pending transactions waiting for confirmation."
                         ),
-                        interactive_footer="Clandexis Invisible ERP",
+                        interactive_footer="Clandexis",
                         buttons=[
                             CanonicalButton(
                                 id=f"view_pdf_{txn_id}",
@@ -461,6 +415,8 @@ def orchestrate_inbound_message(
                     conversation.update(active_candidate_id=rem[-1].candidate_id)
                 else:
                     conversation.update(active_candidate_id=None, latest_question=None, missing_fields=[], candidate_revision=None, expires_at=None)
+                if results and not rem and all(r.intent == "PRODUCTION_LOG" for r in results):
+                    return results[-1], posting_outbound(message.sender_phone, results[-1], language, script)
                 lines = [f"✅ *Recorded {len(results)} Transactions to Ledger:*\n━━━━━━━━━━━━━━━━━━━"]
                 for r in results:
                     tot = (r.amount_paid or Decimal(0)) + (r.credit_outstanding or Decimal(0))
@@ -549,7 +505,7 @@ def orchestrate_inbound_message(
                 message_type=MessageType.INTERACTIVE_BUTTON,
                 interactive_header="📋 " + labels.get("confirm_heading", "Pending Transactions"),
                 interactive_body=body,
-                interactive_footer="Clandexis Invisible ERP",
+                interactive_footer="Clandexis",
                 buttons=buttons,
                 text_content=body,
             )
@@ -577,12 +533,19 @@ def orchestrate_inbound_message(
                 and row.expires_at > service.clock()
                 and (row.candidate.needs_clarification or row.candidate.requires_review or row.candidate.missing_fields)
             ):
-                # Unless the merchant explicitly commands a brand-new sale or cancel, treat as clarification
-                is_explicit_new_tx = bool(
-                    re.search(r"\b(new sale|naya sale|kotha ammakam|start over|kotha transaction)\b", raw_msg, re.I)
-                )
-                if not is_explicit_new_tx:
-                    reviewing = row
+                if re.search(
+                    r"^(?:i\s+)?(?:sold|bought)\s+|"
+                    r"\b(new sale|naya sale|kotha ammakam|start over|kotha transaction)\b",
+                    raw_msg,
+                ):
+                    labels = copy_for(language, script)
+                    return None, OutboundMessage(
+                        recipient_phone=message.sender_phone,
+                        interactive_body="Finish or cancel your current draft before starting another sale.",
+                        interactive_footer="Clandexis",
+                        buttons=[CanonicalButton(id=button_id(active_cid, "cancel"), title=labels["cancel"])],
+                    )
+                reviewing = row
         except Exception:
             pass
 
@@ -596,9 +559,10 @@ def orchestrate_inbound_message(
             f"Merchant reply: {message.text_content or '(Spoken voice note / audio input)'}"
         )
     if pipeline is None:
+        from app.core.config import settings as model_settings
         from app.pipeline import PipelineService
 
-        pipeline = PipelineService()
+        pipeline = PipelineService(model_name=model_settings.FALLBACK_MODEL)
     result = pipeline.process_and_interpret(
         merchant_id=message.tenant_id,
         message_id=message.message_id,
@@ -619,6 +583,29 @@ def orchestrate_inbound_message(
             recipient_phone=message.sender_phone,
             text_content="Could not process your request. Please send clear details.",
         )
+    tx = transactions[0]
+    if any(tx.schema_version != "1.1" for tx in transactions):
+        return result, OutboundMessage(
+            recipient_phone=message.sender_phone,
+            text_content="Unsupported extraction schema. Nothing posted.",
+        )
+
+    # For audio or multimodal input, resolve spoken language directly from Gemini extraction
+    language, script = resolve_language_and_script(
+        text=message.text_content,
+        tx=tx,
+        previous=conversation,
+        is_audio=is_audio,
+    )
+    conversation.update(detected_language=language, script_preference=script)
+
+    has_inventory = getattr(service.ledger, "has_recorded_inventory", None)
+    if (has_inventory and any(tx.transaction_type == "sale" for tx in transactions)
+            and not has_inventory(merchant.merchant_id)):
+        return result, OutboundMessage(
+            recipient_phone=message.sender_phone, text_content=copy_for(language, script)["stock_first"],
+        )
+
     if len(transactions) > 1:
         staged_rows = []
         for idx, t_item in enumerate(transactions):
@@ -642,22 +629,6 @@ def orchestrate_inbound_message(
             recipient_phone=message.sender_phone,
             text_content="\n".join(lines),
         )
-    tx = transactions[0]
-    if tx.schema_version != "1.1":
-        return result, OutboundMessage(
-            recipient_phone=message.sender_phone,
-            text_content="Unsupported extraction schema. Nothing posted.",
-        )
-
-    # For audio or multimodal input, resolve spoken language directly from Gemini extraction
-    language, script = resolve_language_and_script(
-        text=message.text_content,
-        tx=tx,
-        previous=conversation,
-        is_audio=is_audio,
-    )
-    conversation.update(detected_language=language, script_preference=script)
-
     if tx.transaction_type in ("query", "unknown"):
         ai_reply = tx.clarification_question or (
             "This request cannot post a transaction. Please send a sale, purchase, payment, stock update, or ask a question about your ledger."
@@ -675,7 +646,7 @@ def orchestrate_inbound_message(
             message_type=MessageType.INTERACTIVE_BUTTON,
             interactive_header="❌ Transaction Rejected",
             interactive_body=f"❌ *Transaction Rejected*\n{reason}",
-            interactive_footer="Clandexis Invisible ERP",
+            interactive_footer="Clandexis",
             buttons=[
                 CanonicalButton(id=f"retry_{message.message_id}", title="🔄 Try Again"),
             ],

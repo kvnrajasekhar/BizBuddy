@@ -1,5 +1,5 @@
 """
-Party & Customer Management Service for Clandexis Invisible ERP.
+Party & Customer Management Service for Clandexis.
 Handles multi-tenant customer onboarding, multilingual fuzzy party resolution,
 Khata credit limits, opening balance setup, and read-only customer statement queries.
 """

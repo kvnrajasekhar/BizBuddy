@@ -26,7 +26,7 @@ export default function LoginView({
 
         {/* Title */}
         <div>
-          <h1 className="text-xl font-bold tracking-tight text-white">Clandexis Invisible ERP</h1>
+          <h1 className="text-xl font-bold tracking-tight text-white">Clandexis</h1>
           <p className="text-xs text-slate-400 mt-1">Sign in with Google to access your enterprise dashboard</p>
         </div>
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# Clandexis (Invisible ERP) - Google Cloud Secret Manager Sync Script
+# Clandexis - Google Cloud Secret Manager Sync Script
 #
 # Reads ALL configuration (secrets and non-secrets, NO demo mode) from .env
 # and populates Google Cloud Secret Manager.

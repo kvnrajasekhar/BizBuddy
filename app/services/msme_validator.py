@@ -1,5 +1,5 @@
 """
-MSME Business Validation Service for Clandexis Invisible ERP.
+MSME Business Validation Service for Clandexis.
 Handles deterministic verification of:
 - Indian GSTIN (15-character format, valid State Code, internal PAN, and Mod-36 Luhn Checksum)
 - Udyam Registration Number (URN) (e.g., UDYAM-TS-02-0012345)

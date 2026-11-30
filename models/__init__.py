@@ -1,5 +1,5 @@
 """
-Clandexis Invisible ERP Data Models Package.
+Clandexis Data Models Package.
 Includes Meta WhatsApp Cloud API models, Canonical Channel Adapters,
 and Core Ledger / Inventory Firestore Entities.
 """

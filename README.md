@@ -1,4 +1,4 @@
-# Clandexis Invisible ERP
+# Clandexis
 
 A conversational ERP demo for Indian textile MSMEs. Merchants describe a transaction in Telugu, Hindi, English, or mixed language. Gemini extracts Schema 1.1 candidates, deterministic validation checks the facts, and the merchant confirms before the ledger changes.
 
@@ -6,7 +6,7 @@ One approved WhatsApp sender phone maps to one independent merchant account. Pos
 
 <div align="center">
 
-[![Clandexis Invisible ERP Demo](docs/assets/clandexis_demo.gif)](docs/assets/clandexis_demo.mp4)
+[![Clandexis Demo](docs/assets/clandexis_demo.gif)](docs/assets/clandexis_demo.mp4)
 
 *🎥 **20-Second Product Demo**: Vernacular WhatsApp Inbound ➔ Gemini Schema 1.1 Extraction ➔ 1-Tap Safety Gate ➔ Atomic PostgreSQL Ledger Commit ➔ Live Judge Dashboard*
 

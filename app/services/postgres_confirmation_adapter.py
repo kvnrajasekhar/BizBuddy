@@ -66,6 +66,15 @@ class PostgresLedgerAdapter:
         except (ledger.LedgerError, psycopg.Error) as exc:
             raise ConfirmationError("Candidate unavailable or requires review") from exc
 
+    def has_recorded_inventory(self, merchant_id):
+        with self.db.transaction(merchant_id) as conn:
+            row = conn.execute(
+                """SELECT EXISTS(SELECT 1 FROM inventory_movements
+                WHERE merchant_id=%s AND quantity_delta>0) AS recorded""",
+                (merchant_id,),
+            ).fetchone()
+            return row["recorded"]
+
     def replace_reviewed_candidate(
         self, merchant_id, candidate_id, expected_revision, candidate, review_note, now
     ):
@@ -121,6 +130,7 @@ class PostgresLedgerAdapter:
                     k: ledger.rules.to_qty(v)
                     for k, v in payload["inventory_balance"].items()
                 },
+                intent=result.intent,
             )
         except (ledger.LedgerError, psycopg.Error) as exc:
             raise ConfirmationError("Candidate unavailable or requires review") from exc

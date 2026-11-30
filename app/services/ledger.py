@@ -1,5 +1,5 @@
 """
-Atomic ledger & inventory service for Clandexis Invisible ERP (Firestore).
+Atomic ledger & inventory service for Clandexis (Firestore).
 
 Public interface (frozen integration contract):
     stage_candidate(...)        -> StagedCandidate
@@ -38,6 +38,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from enum import Enum
 from typing import Any, Dict, List, Optional, Tuple
+from unicodedata import category, normalize
 from zoneinfo import ZoneInfo
 
 from google.api_core.exceptions import Aborted, AlreadyExists
@@ -105,6 +106,8 @@ _ACCOUNT_METHOD = {
 _UNIT_SYNONYMS = {
     "piece": "pieces", "pieces": "pieces", "pcs": "pieces", "pc": "pieces",
     "nos": "pieces", "unit": "pieces", "units": "pieces", "number": "pieces",
+    "saree": "pieces", "sarees": "pieces", "చీర": "pieces", "చీరలు": "pieces",
+    "साड़ी": "pieces", "साड़ियां": "pieces", "साड़ियाँ": "pieces",
     "meter": "meters", "meters": "meters", "metre": "meters", "metres": "meters", "mtr": "meters", "m": "meters",
 }
 
@@ -279,7 +282,12 @@ def _f(d: Decimal) -> float:
 
 
 def _norm(text: Optional[str]) -> str:
-    return re.sub(r"\s+", " ", re.sub(r"[^\w\s]", " ", (text or "").lower())).strip()
+    folded = normalize("NFC", (text or "").lower())
+    # Indic vowel signs distinguish different catalog names.
+    return " ".join("".join(
+        char if char.isalnum() or char == "_" or category(char).startswith("M") else " "
+        for char in folded if char not in "\u200c\u200d"
+    ).split())
 
 
 def _digits(phone: Optional[str]) -> str:

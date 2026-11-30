@@ -87,7 +87,7 @@ def get_onboarding_language_list(suggested_lang: str = "en") -> Dict[str, Any]:
     return {
         "header": "🌐 Language Selection",
         "body": (
-            "Welcome to Clandexis Invisible ERP!\n"
+            "Welcome to Clandexis!\n"
             "Please select your preferred language for invoices, sales, and accounts:"
         ),
         "button_text": "Select Language 🔽",
@@ -107,7 +107,7 @@ def get_onboarding_language_options(suggested_lang: str = "en") -> Dict[str, Any
     if suggested_lang == "te":
         header = "🌐 భాషను ఎంచుకోండి / Language Setup"
         body = (
-            "నమస్కారం! Clandexis Invisible ERP కి స్వాగతం.\n"
+            "నమస్కారం! Clandexis కి స్వాగతం.\n"
             "మేము మీతో తెలుగులో మాట్లాడగలము. మీరు ఏ భాషలో నిర్వహించాలనుకుంటున్నారు?"
         )
         buttons = [
@@ -118,7 +118,7 @@ def get_onboarding_language_options(suggested_lang: str = "en") -> Dict[str, Any
     elif suggested_lang == "hi":
         header = "🌐 भाषा का चयन / Language Setup"
         body = (
-            "नमस्ते! Clandexis Invisible ERP में आपका स्वागत है।\n"
+            "नमस्ते! Clandexis में आपका स्वागत है।\n"
             "आप अपने व्यापार का हिसाब किस भाषा में रखना चाहते हैं?"
         )
         buttons = [
@@ -129,7 +129,7 @@ def get_onboarding_language_options(suggested_lang: str = "en") -> Dict[str, Any
     else:
         header = "🌐 Select Language"
         body = (
-            "Welcome to Clandexis Invisible ERP!\n"
+            "Welcome to Clandexis!\n"
             "Please choose your preferred language for invoices, sales, and accounts:"
         )
         buttons = [

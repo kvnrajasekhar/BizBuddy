@@ -1,5 +1,5 @@
 """
-Firestore Database Schema and Pydantic Entity Models for Clandexis Invisible ERP.
+Firestore Database Schema and Pydantic Entity Models for Clandexis.
 Strict multi-tenant architecture with atomic ledger invariants and split payments.
 """
 

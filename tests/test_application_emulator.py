@@ -29,11 +29,12 @@ class MetaRecorder(MetaWhatsAppService):
     def __init__(self):
         self.sent = []
         self.phone_number_id = "phone"
+        self.allowed_phone_number_ids = {"phone"}
 
     async def close(self):
         pass
 
-    async def dispatch_outbound(self, outbound):
+    async def dispatch_outbound(self, outbound, phone_number_id=None):
         self.sent.append(outbound)
         return type("Sent", (), {"messages": [{"id": "test-outgoing"}]})()
 
@@ -168,8 +169,9 @@ def test_invoice_failure_keeps_committed_sale(app_client, db, mid, monkeypatch):
     row = get_confirmation_service().stage(AuthenticatedMerchant(mid), "wamid.failure", 0, sale())
     response = callback(client, mid, row.candidate_id)
     assert response.status_code == 200 and count(db, mid, "transactions") == 1
-    assert "PENDING_RETRY" in sender.sent[0].text_content
-    assert "secret-credential" not in sender.sent[0].text_content
+    assert "COMMITTED" in sender.sent[0].text_content
+    assert "Tap PDF Invoice to try again" in sender.sent[-1].text_content
+    assert all("secret-credential" not in (message.text_content or "") for message in sender.sent)
 
 
 def test_signed_webhook_cannot_confirm_other_merchants_sale(app_client, db, mid):
@@ -364,7 +366,7 @@ def test_incident_telugu_review_confirm_and_report_read_only(app_client, db, mid
     monkeypatch.setattr(orchestrator, "pipeline", pipeline)
     for report in ["PDF ledgers kavali", "pdf ledger kavali"]:
         assert text_callback(client, mid, report, report).status_code == 200
-        assert "Nothing posted" in sender.sent[-1].text_content
+        assert "Transaction post avvaledu" in sender.sent[-1].text_content
     assert count(db, mid, "transaction_candidates") == count(db, mid, "transactions") == 0
     text_callback(client, mid, "Nenu Raju ki 10 shirts sell chesanu", "wamid.raju.original")
     assert sender.sent[-1].message_type == MessageType.TEXT and not sender.sent[-1].buttons
